@@ -130,12 +130,12 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         return analyze(ktFile) {
             val kaDiagnostics = ktFile.diagnostics().toList()
             if (kaDiagnostics.isEmpty()) return@analyze emptyList()
-            val editor = ImaginaryEditor(project, document).apply {
-                caretModel.primaryCaret.moveToOffset(0)
-            }
+            val editor = ImaginaryEditor(project, document)
             val result = mutableListOf<CodeAction>()
             for (data in diagnosticData) {
                 val kaDiagnostic = kaDiagnostics.firstOrNull { data.data.matches(it) } ?: continue
+                editor.setDiagnosticContext(kaDiagnostic)
+
                 val fixes = quickFixesFor(ktFile, editor, kaDiagnostic)
                 result += when {
                     server.config.clientSupportsLazyIntentions -> fixes.mapIndexed { index, fix ->
@@ -168,10 +168,19 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         return analyze(ktFile) {
             val kaDiagnostic = ktFile.diagnostics().firstOrNull { diagnosticData.matches(it) } ?: return@analyze null
             val editor = ImaginaryEditor(project, document).apply {
-                caretModel.primaryCaret.moveToOffset(0)
+                setDiagnosticContext(kaDiagnostic)
             }
             quickFixesFor(ktFile, editor, kaDiagnostic).getOrNull(index)?.takeIf { it.name == name }
         }
+    }
+
+    /**
+     * Sets the editor caret and selection to the diagnostic highlight range.
+     */
+    private fun Editor.setDiagnosticContext(kaDiagnostic: KaDiagnosticWithPsi<*>) {
+        val range = kaDiagnostic.textRanges.firstOrNull() ?: kaDiagnostic.psi.textRange
+        caretModel.primaryCaret.moveToOffset(range.startOffset)
+        selectionModel.setSelection(range.startOffset, range.endOffset)
     }
 
     context(kaSession: KaSession)
@@ -181,6 +190,7 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         kaDiagnostic: KaDiagnosticWithPsi<*>,
     ): List<LazyFix> {
         val actionContext = ActionContext.from(editor, file)
+
         val quickFixService = KotlinQuickFixService.getInstance()
         return with(quickFixService) { getQuickFixesWithCatchingFor(kaDiagnostic) + getLazyQuickFixesWithCatchingFor(kaDiagnostic) }
             .mapNotNull { fix ->
