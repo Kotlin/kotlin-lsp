@@ -6,8 +6,6 @@ import com.intellij.modcommand.ActionContext
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.diagnostic.getOrHandleException
 import com.intellij.openapi.diagnostic.logger
-import com.intellij.openapi.editor.Editor
-import com.intellij.openapi.editor.impl.ImaginaryEditor
 import com.intellij.openapi.util.NlsSafe
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
@@ -130,13 +128,10 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         return analyze(ktFile) {
             val kaDiagnostics = ktFile.diagnostics().toList()
             if (kaDiagnostics.isEmpty()) return@analyze emptyList()
-            val editor = ImaginaryEditor(project, document)
             val result = mutableListOf<CodeAction>()
             for (data in diagnosticData) {
                 val kaDiagnostic = kaDiagnostics.firstOrNull { data.data.matches(it) } ?: continue
-                editor.setDiagnosticContext(kaDiagnostic)
-
-                val fixes = quickFixesFor(ktFile, editor, kaDiagnostic)
+                val fixes = quickFixesFor(ktFile, kaDiagnostic)
                 result += when {
                     server.config.clientSupportsLazyIntentions -> fixes.mapIndexed { index, fix ->
                         deferredFixAction(documentUri, data, index, fix.name, stamp).withPriority(fix.priority)
@@ -167,30 +162,22 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         if (DocumentStamp.of(document) != listedStamp) return null
         return analyze(ktFile) {
             val kaDiagnostic = ktFile.diagnostics().firstOrNull { diagnosticData.matches(it) } ?: return@analyze null
-            val editor = ImaginaryEditor(project, document).apply {
-                setDiagnosticContext(kaDiagnostic)
-            }
-            quickFixesFor(ktFile, editor, kaDiagnostic).getOrNull(index)?.takeIf { it.name == name }
+            quickFixesFor(ktFile, kaDiagnostic).getOrNull(index)?.takeIf { it.name == name }
         }
     }
 
-    /**
-     * Sets the editor caret and selection to the diagnostic highlight range.
-     */
-    private fun Editor.setDiagnosticContext(kaDiagnostic: KaDiagnosticWithPsi<*>) {
+    /** Creates an action context with the caret at the diagnostic range start and the whole range selected. */
+    private fun createActionContext(file: KtFile, kaDiagnostic: KaDiagnosticWithPsi<*>): ActionContext {
         val range = kaDiagnostic.textRanges.firstOrNull() ?: kaDiagnostic.psi.textRange
-        caretModel.primaryCaret.moveToOffset(range.startOffset)
-        selectionModel.setSelection(range.startOffset, range.endOffset)
+        return ActionContext(file.project, file, range.startOffset, range, null)
     }
 
     context(kaSession: KaSession)
     private fun quickFixesFor(
         file: KtFile,
-        editor: Editor,
-        kaDiagnostic: KaDiagnosticWithPsi<*>,
+        kaDiagnostic: KaDiagnosticWithPsi<*>
     ): List<LazyFix> {
-        val actionContext = ActionContext.from(editor, file)
-
+        val actionContext = createActionContext(file, kaDiagnostic)
         val quickFixService = KotlinQuickFixService.getInstance()
         return with(quickFixService) { getQuickFixesWithCatchingFor(kaDiagnostic) + getLazyQuickFixesWithCatchingFor(kaDiagnostic) }
             .mapNotNull { fix ->
