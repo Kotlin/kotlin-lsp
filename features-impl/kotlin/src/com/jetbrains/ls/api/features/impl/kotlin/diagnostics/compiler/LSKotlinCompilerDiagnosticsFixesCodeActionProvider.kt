@@ -7,12 +7,14 @@ import com.intellij.openapi.application.readAction
 import com.intellij.openapi.diagnostic.getOrHandleException
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.NlsSafe
+import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
+import com.jetbrains.ls.api.core.util.toTextRange
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.core.withWriteAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.LspServerBundle
@@ -44,6 +46,7 @@ import com.jetbrains.lsp.protocol.Commands.ExecuteCommand
 import com.jetbrains.lsp.protocol.DocumentUri
 import com.jetbrains.lsp.protocol.ErrorCodes
 import com.jetbrains.lsp.protocol.LSP
+import com.jetbrains.lsp.protocol.Range
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,9 +65,9 @@ private val LOG = logger<LSKotlinCompilerDiagnosticsFixesCodeActionProvider>()
  * Offers the quick fixes for the Kotlin compiler diagnostics of a `codeAction` request.
  *
  * The listing runs in the shared analysis context and stays cheap: it computes the fix names only.
- * A client that declares `lazyIntentions` gets one command per fix. The command carries the document uri,
- * the diagnostic identity, the fix index and name, and the [DocumentStamp] of the document. A closed document
- * has no version to compare, so the stamp is the staleness token. The edits are computed in
+ * A client that declares `lazyIntentions` gets one command per fix.
+ * The command carries the document URI, diagnostic identity and range, fix index and name, and [DocumentStamp].
+ * A closed document has no version to compare, so the stamp is the staleness token. The edits are computed in
  * `workspace/executeCommand` when the user picks the fix. The command re-computes the fix list in a write
  * analysis context and is refused with [refuseStaleDocument] when the document text or the fix list changed.
  * A client without `lazyIntentions` keeps the eager listing, because a choice tree can only be flattened
@@ -93,17 +96,18 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
                 title = LspServerBundle.message("command.apply.kotlin.quick.fix"),
                 name = COMMAND_NAME,
                 executor = { arguments ->
-                    require(arguments.size == 5) { "Expected 5 arguments, got: ${arguments.size}" }
+                    require(arguments.size == 6) { "Expected 6 arguments, got: ${arguments.size}" }
                     val server = contextOf<LSServer>()
                     val documentUri = LSP.json.decodeFromJsonElement<DocumentUri>(arguments[0])
                     val diagnosticData = LSP.json.decodeFromJsonElement<KotlinCompilerDiagnosticData>(arguments[1])
                     val index = LSP.json.decodeFromJsonElement<Int>(arguments[2])
                     val name = LSP.json.decodeFromJsonElement<String>(arguments[3])
                     val listedStamp = LSP.json.decodeFromJsonElement<DocumentStamp>(arguments[4])
+                    val diagnosticRange = LSP.json.decodeFromJsonElement<Range>(arguments[5])
                     val data = server.withWriteAnalysisContextAndFileSettings(documentUri.uri) {
                         readAction {
                             // A missing fix means the same as a fix that does not apply anymore: the document changed.
-                            val performed = findFix(documentUri, diagnosticData, index, name, listedStamp)?.perform()
+                            val performed = findFix(documentUri, diagnosticData, index, name, listedStamp, diagnosticRange)?.perform()
                                             ?: return@readAction null
                             ModCommandData.from(performed.command, performed.context, server) ?: failFixNotSupported()
                         }
@@ -131,7 +135,7 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
             val result = mutableListOf<CodeAction>()
             for (data in diagnosticData) {
                 val kaDiagnostic = kaDiagnostics.firstOrNull { data.data.matches(it) } ?: continue
-                val fixes = quickFixesFor(ktFile, kaDiagnostic)
+                val fixes = quickFixesFor(ktFile, kaDiagnostic, data.diagnostic.range.toTextRange(document))
                 result += when {
                     server.config.clientSupportsLazyIntentions -> fixes.mapIndexed { index, fix ->
                         deferredFixAction(documentUri, data, index, fix.name, stamp).withPriority(fix.priority)
@@ -155,6 +159,7 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         index: Int,
         name: String,
         listedStamp: DocumentStamp,
+        diagnosticRange: Range,
     ): LazyFix? {
         val virtualFile = documentUri.findVirtualFile() ?: return null
         val ktFile = virtualFile.findPsiFile(project) as? KtFile ?: return null
@@ -162,22 +167,17 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
         if (DocumentStamp.of(document) != listedStamp) return null
         return analyze(ktFile) {
             val kaDiagnostic = ktFile.diagnostics().firstOrNull { diagnosticData.matches(it) } ?: return@analyze null
-            quickFixesFor(ktFile, kaDiagnostic).getOrNull(index)?.takeIf { it.name == name }
+            quickFixesFor(ktFile, kaDiagnostic, diagnosticRange.toTextRange(document)).getOrNull(index)?.takeIf { it.name == name }
         }
-    }
-
-    /** Creates an action context with the caret at the diagnostic range start and the whole range selected. */
-    private fun createActionContext(file: KtFile, kaDiagnostic: KaDiagnosticWithPsi<*>): ActionContext {
-        val range = kaDiagnostic.textRanges.firstOrNull() ?: kaDiagnostic.psi.textRange
-        return ActionContext(file.project, file, range.startOffset, range, null)
     }
 
     context(kaSession: KaSession)
     private fun quickFixesFor(
         file: KtFile,
-        kaDiagnostic: KaDiagnosticWithPsi<*>
+        kaDiagnostic: KaDiagnosticWithPsi<*>,
+        range: TextRange,
     ): List<LazyFix> {
-        val actionContext = createActionContext(file, kaDiagnostic)
+        val actionContext = ActionContext(file.project, file, range.startOffset, range, null)
         val quickFixService = KotlinQuickFixService.getInstance()
         return with(quickFixService) { getQuickFixesWithCatchingFor(kaDiagnostic) + getLazyQuickFixesWithCatchingFor(kaDiagnostic) }
             .mapNotNull { fix ->
@@ -214,6 +214,7 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
                 JsonPrimitive(index),
                 JsonPrimitive(name),
                 LSP.json.encodeToJsonElement<DocumentStamp>(stamp),
+                LSP.json.encodeToJsonElement<Range>(diagnostic.diagnostic.range),
             ),
         ),
     )
