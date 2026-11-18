@@ -33,7 +33,6 @@ jvm_library(
     runtime_deps = [
         # do not sort,
         "@community//platform/workspace/storage",
-        "@community//libraries/kotlinc/analysis-api-k2:libraries-kotlinc-analysis-api-k2",
         "@community//platform/projectModel-api:projectModel",
     ],
     deps = [
@@ -46,8 +45,9 @@ jvm_library(
         "@community//platform/analysis-api:analysis",
         "@community//platform/util",
         "@community//platform/indexing-api:indexing",
-        "@community//libraries/kotlinc/kotlin-compiler-common:libraries-kotlinc-kotlin-compiler-common",
-        "@community//libraries/kotlinc/analysis-api:libraries-kotlinc-analysis-api",
+        "@community//libraries/kotlinc/kotlin-analysis-api-syntax-surface:libraries-kotlinc-kotlin-analysis-api-syntax-surface",
+        "@community//libraries/kotlinc/kotlin-analysis-api-surface:libraries-kotlinc-kotlin-analysis-api-surface",
+        "@community//libraries/kotlinc/kotlin-analysis-api-implementation:libraries-kotlinc-kotlin-analysis-api-implementation",
         "@community//java/java-psi-api:psi",
         "@community//fleet/lsp.protocol",
         "@community//platform/lang-api:lang",
