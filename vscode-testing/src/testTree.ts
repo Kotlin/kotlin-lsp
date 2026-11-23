@@ -10,7 +10,7 @@ import {
 import { type GroupNode, groupPath, moduleGroup, moduleNameOf } from './testGrouping';
 import type { TestProfileTags } from './testProfileTags';
 import type { TestItemDto } from './testProtocol';
-import { type DiscoveryScope, scopeKeysOf } from './testScope';
+import { type DiscoveryScope, moduleScope, scopeKeysOf } from './testScope';
 
 export const treeId = (moduleName: string | null | undefined, testId: string): string =>
   `${moduleName ?? ''}/${testId}`;
@@ -72,10 +72,18 @@ export class TestTree {
     return this.byLocation.get(treeId(options.moduleName, options.location))?.item;
   }
 
+  /** The nodes that discovery found in [moduleName]. */
+  discoveredIn(moduleName: string): TestItem[] {
+    const ids = this.idsByScope.get(moduleScope(moduleName).key);
+    return [...ids].map((id) => this.entries.get(id)!.item);
+  }
+
+  /** [source] is the discovered node that the runner named. The new node links to it, or to [parent] without it. */
   ensureRuntimeItem(options: {
     parent: TestItem;
     nodeId: string;
     displayName: string;
+    source?: TestItem;
   }): TestItem | undefined {
     const { nodeId, displayName } = options;
     const parent = this.entries.get(options.parent.id);
@@ -87,8 +95,9 @@ export class TestTree {
     const existing = this.entries.get(id);
     if (existing) return existing.item;
 
-    const item = this.controller.createTestItem(id, displayName, Uri.parse(owner.uri));
-    item.range = parent.item.range;
+    const source = options.source ?? parent.item;
+    const item = this.controller.createTestItem(id, displayName, source.uri);
+    item.range = source.range;
     item.tags = this.tags.ofNode(owner);
     // The runner reports the invocations of a test in order, and a label sorts `[10]` before `[2]`.
     item.sortText = String(parent.item.children.size).padStart(6, '0');

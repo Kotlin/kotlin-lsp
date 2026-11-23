@@ -443,6 +443,9 @@ describe('which node a runner message is about', () => {
       ['test 1', 'test 2'],
     );
     assert.equal(tree.get(method)!.item.parent?.parent?.label, 'test 1');
+    // "Go to Test" opens the source of the test, and the suite file for a node that only the file names.
+    assert.equal(tree.get(method)!.item.uri?.toString(), FOO_FILE);
+    assert.equal(tree.get(`moduleA/${suite.id}/test 1`)!.item.uri?.toString(), SUITE_FILE);
     // A stack frame of the class still links to its source.
     assert.equal(report.atLocation(CLASS_HINT), undefined);
     assert.equal(report.sourceOf(CLASS_HINT)?.toString(), FOO_FILE);

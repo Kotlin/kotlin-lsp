@@ -28,6 +28,7 @@ export interface TestRunReport {
     readonly parent: TestRunNode | undefined;
     readonly uniqueId: string;
     readonly label: string;
+    readonly location?: string;
   }): TestRunNode | undefined;
   testQueued(node: TestRunNode | undefined): void;
   suiteStarted(node: TestRunNode | undefined): void;
@@ -169,6 +170,7 @@ export class GroupReport implements TestRunReport {
     readonly parent: TestRunNode | undefined;
     readonly uniqueId: string;
     readonly label: string;
+    readonly location?: string;
   }): TestRunNode | undefined {
     this.begin();
     const parent = child.parent ? this.items.get(child.parent) : this.ownTreeRoot();
@@ -178,6 +180,7 @@ export class GroupReport implements TestRunReport {
         parent,
         nodeId: child.uniqueId,
         displayName: child.label,
+        source: child.location === undefined ? undefined : this.itemAt(child.location),
       }),
     );
   }

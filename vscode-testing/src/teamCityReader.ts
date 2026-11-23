@@ -156,6 +156,7 @@ export class TeamCityReader {
       parent,
       uniqueId: nodeId,
       label: attributes.name ?? nodeId,
+      location,
     });
     return node && this.remember(nodeId, node);
   }

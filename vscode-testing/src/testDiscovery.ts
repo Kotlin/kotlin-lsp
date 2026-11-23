@@ -12,7 +12,7 @@ import { moduleNameOf } from './testGrouping';
 import type { TestDiscovery } from './testLanguage';
 import { planTestRun, type TestLaunchGroup } from './testPlan';
 import { fileScope, moduleScope } from './testScope';
-import type { TestTree } from './testTree';
+import { runsOwnTree, type TestTree } from './testTree';
 
 const DISCOVERY_CONCURRENCY = 4;
 
@@ -73,7 +73,16 @@ export class TestTreeDiscovery {
     }
     // A run marks each test queued, and a suite taken whole may not know its tests yet.
     await this.resolveTests(plan.groups.flatMap((group) => group.items));
+    for (const group of plan.groups) await this.resolveOwnTree(group);
     return plan.groups;
+  }
+
+  /** A suite file runs tests of its module, and the result of a test links to the source that discovery found. */
+  private async resolveOwnTree({ items, moduleName }: TestLaunchGroup): Promise<void> {
+    const entry = this.tree.get(items[0].id);
+    if (!moduleName || entry?.origin !== 'discovered' || !runsOwnTree(entry.dto)) return;
+    if (!this.scannedModules.has(moduleName)) await this.resolveModule(moduleName);
+    await this.resolveTests(this.tree.discoveredIn(moduleName));
   }
 
   resolveModules(items: readonly TestItem[]): Promise<void> {

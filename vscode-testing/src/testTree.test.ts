@@ -493,6 +493,31 @@ describe('a node the runner reported but discovery never did', () => {
     assert.equal(nested?.range, method.range);
   });
 
+  test('is written where the node the runner named is, when it hangs under a node of another file', () => {
+    const { tree } = treeWithCollapsedClass();
+    const suiteFile = 'file:///p/moduleA/testng.xml';
+    tree.sync(fileScope(suiteFile), [
+      { ...classDto('moduleA', 'suiteFile', suiteFile), kind: 'TEST', groups: [] },
+    ]);
+
+    const suite = tree.ensureRuntimeItem({
+      parent: itemOf(tree, 'suiteFile'),
+      nodeId: CLASS_ID,
+      displayName: 'SampleTest',
+      source: itemOf(tree, CLASS_ID),
+    });
+    // The class reported no method, so the method is written where its class is.
+    const method = tree.ensureRuntimeItem({
+      parent: suite!,
+      nodeId: NODE_ID,
+      displayName: 'testOne',
+    });
+
+    assert.equal(suite?.uri?.toString(), URI_A);
+    assert.equal(method?.uri?.toString(), URI_A);
+    assert.equal(method?.range, itemOf(tree, CLASS_ID).range);
+  });
+
   test('has nowhere to go when the node it hangs under is not in the tree', () => {
     const { tree } = makeTree();
 
@@ -941,6 +966,37 @@ describe('discovery before a run', () => {
       groups.map((group) => group.testIds),
       [[idOfMethod('com.example.SampleTest', 'fuzzed')]],
     );
+  });
+
+  test('learns the tests of the module of a suite file, which runs them from another file', async () => {
+    const suiteFile = 'file:///p/moduleA/testng.xml';
+    const suite: TestItemDto = {
+      ...classDto('moduleA', 'suiteFile', suiteFile),
+      kind: 'TEST',
+      groups: [],
+    };
+    const { controller, tree, discovery } = makeDiscovery(
+      fakeServer({
+        modules: async () => ['moduleA'],
+        testsInModule: async () => [classDto('moduleA', 'com.example.SampleTest', URI_A), suite],
+        testsInFile: async () => [
+          classDto('moduleA', 'com.example.SampleTest', URI_A),
+          methodDto('moduleA', 'com.example.SampleTest', 'testOne', URI_A),
+        ],
+      }),
+    );
+    await discovery.refreshWorkspace();
+    // The user opened the suite file and never expanded its module.
+    tree.sync(fileScope(suiteFile), [suite]);
+
+    await discovery.planRun(
+      { include: [tree.get('moduleA/suiteFile')!.item] } as unknown as TestRunRequest,
+      controller.items,
+      new TestTag(PROFILES.run.id),
+    );
+
+    const location = 'java:test://com.example.SampleTest/testOne';
+    assert.equal(tree.itemAtLocation({ moduleName: 'moduleA', location })?.uri?.toString(), URI_A);
   });
 
   test('runs the tests of a class whose nested class is excluded before its tests are known', async () => {
