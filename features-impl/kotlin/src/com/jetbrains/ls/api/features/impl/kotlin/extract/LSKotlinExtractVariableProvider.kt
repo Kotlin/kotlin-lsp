@@ -40,8 +40,7 @@ import org.jetbrains.kotlin.analysis.api.permissions.KaAllowAnalysisOnEdt
 import org.jetbrains.kotlin.analysis.api.permissions.allowAnalysisFromWriteAction
 import org.jetbrains.kotlin.analysis.api.permissions.allowAnalysisOnEdt
 import org.jetbrains.kotlin.idea.k2.refactoring.introduce.introduceVariable.K2IntroduceVariableHandler
-import org.jetbrains.kotlin.idea.refactoring.findElementAtRange
-import org.jetbrains.kotlin.idea.refactoring.getSmartSelectSuggestions
+import org.jetbrains.kotlin.idea.refactoring.findSingleElementToExtract
 import org.jetbrains.kotlin.idea.refactoring.introduce.IntroduceRefactoringException
 import org.jetbrains.kotlin.idea.refactoring.introduce.KotlinIntroduceVariableHelper
 import org.jetbrains.kotlin.idea.refactoring.introduce.KotlinIntroduceVariableService
@@ -184,16 +183,7 @@ internal object LSKotlinExtractVariableProvider :
         getContainersForExpression(expression).filterNot { it.targetContainer is KtClassBody || it.targetContainer is KtFile }
 
     private fun findExtractableExpression(file: KtFile, selectedRange: TextRange): KtExpression? {
-        val found = try {
-            when {
-                selectedRange.isEmpty -> getSmartSelectSuggestions(file, selectedRange.startOffset, ElementKind.EXPRESSION).firstOrNull()
-                selectedRange.endOffset <= file.textLength ->
-                    findElementAtRange(file, selectedRange.startOffset, selectedRange.endOffset, listOf(ElementKind.EXPRESSION), failOnEmptySuggestion = false)
-                else -> null
-            }
-        } catch (_: IntroduceRefactoringException) {
-            null
-        }
+        val found = findSingleElementToExtract(file, selectedRange, listOf(ElementKind.EXPRESSION))
         val candidate = found as? KtExpression ?: return null
         val expression = KtPsiUtil.safeDeparenthesize(candidate)
         if (expression.isAssignmentLHS()) return null
