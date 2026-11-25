@@ -10,6 +10,7 @@ import com.intellij.openapi.vfs.findPsiFile
 import com.intellij.psi.PsiDirectoryContainer
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import com.intellij.psi.ReferenceRange
 import com.intellij.psi.util.PsiUtilCore
 import com.intellij.refactoring.modplan.ModPlanCommandAction
 import com.intellij.refactoring.modplan.ModPlanOptionValues
@@ -18,6 +19,8 @@ import com.intellij.refactoring.modplan.rename.ModPlanRenameRefactoring
 import com.intellij.refactoring.rename.HeadlessRenameProcessor
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.features.hostRange
+import com.jetbrains.ls.api.core.features.lsFindInjectedFileAt
 import com.jetbrains.ls.api.core.processors.LSRenameCustomizer
 import com.jetbrains.ls.api.core.processors.LSRenameProcessor
 import com.jetbrains.ls.api.core.processors.RenameContext
@@ -145,7 +148,8 @@ abstract class LSRenameProviderBase(
                 }
                 val leaf = PsiUtilCore.getElementAtOffset(psiFile, adjustedOffset)
                 if (leaf is PsiFile) return@readAction PrepareRenameResult.Default(true)
-                val range = renameRangeAt(psiFile, adjustedOffset) ?: leaf.textRange
+                val range = renameRangeAt(psiFile, adjustedOffset) ?: injectedLeafRange(psiFile, offset)
+                    ?: referenceRangeInLeaf(psiFile, leaf, adjustedOffset) ?: leaf.textRange
                 if (range == null || range.isEmpty) return@readAction PrepareRenameResult.Default(true)
                 PrepareRenameResult.Labeled(range.toLspRange(document), placeholderFor(range.substring(text.toString())))
             }
@@ -168,6 +172,25 @@ abstract class LSRenameProviderBase(
      * segment of a path in a string. Null takes the token under the caret.
      */
     protected open fun renameRangeAt(psiFile: PsiFile, offset: Int): TextRange? = null
+
+    /** The host range of the token at [offset] in the injected file there, such as an alias in a JPQL query of a Java string. */
+    private fun injectedLeafRange(psiFile: PsiFile, offset: Int): TextRange? {
+        val (injectedFile, injectedOffset) = lsFindInjectedFileAt(psiFile, offset) ?: return null
+        val injectedPsi = injectedFile.psiFile
+        val adjustedOffset = TargetElementUtil.adjustOffset(injectedPsi, injectedFile.documentWindow, injectedOffset)
+        val leaf = PsiUtilCore.getElementAtOffset(injectedPsi, adjustedOffset).takeIf { it !is PsiFile } ?: return null
+        return injectedFile.hostRange(leaf.textRange, offset)
+    }
+
+    /**
+     * The range of the reference at [offset] if it is a part of [leaf], such as a bean name in a string literal. Null if no reference is
+     * there, or the reference covers the whole leaf.
+     */
+    private fun referenceRangeInLeaf(psiFile: PsiFile, leaf: PsiElement, offset: Int): TextRange? {
+        val reference = psiFile.findReferenceAt(offset) ?: return null
+        return ReferenceRange.getAbsoluteRanges(reference)
+            .firstOrNull { it.containsOffset(offset) && leaf.textRange.contains(it) && it != leaf.textRange }
+    }
 
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun renameFile(params: FileRename): WorkspaceEdit? {
