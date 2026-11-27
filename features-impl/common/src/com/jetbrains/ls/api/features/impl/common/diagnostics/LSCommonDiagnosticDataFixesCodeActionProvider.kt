@@ -28,7 +28,7 @@ class LSCommonDiagnosticDataFixesCodeActionProvider(
     override fun getCodeActions(params: CodeActionParams): Flow<CodeAction> = flow {
         val diagnostics = params
             .diagnosticData<SimpleDiagnosticData>()
-            .filter { it.data.diagnosticSource == diagnosticSource }
+            .filter { it.data.diagnosticSource == diagnosticSource && it.data.fixes.isNotEmpty() }
             .ifEmpty { return@flow }
         server.withAnalysisContext {
             readAction {
