@@ -3,7 +3,7 @@
 //
 // Compiles the dev extension for the requested bundle (rspack, runs from the
 // package sources -- no bundled server), creates an isolated VS Code profile
-// preconfigured with `intellij.dev.serverPort`, builds `lsp-router`, and opens it.
+// preconfigured with the dev server port, builds `lsp-router`, and opens it.
 //
 // Usage: node launch-vscode.mjs --bundle-type=<kotlin-server|intellij-server|intellij-server-experimental|goland-server> [--port=9999] [--user-data-dir=<dir>] [workspace-folder]
 //
@@ -209,7 +209,10 @@ try {
 } catch {
   // No existing (or invalid) settings -- start fresh.
 }
-settings['intellij.dev.serverPort'] = serverPort;
+// Go by GoLand has its own setting keys, so it runs beside another JetBrains extension.
+const serverPortSetting =
+  bundleType === 'goland-server' ? 'intellij.go.dev.serverPort' : 'intellij.dev.serverPort';
+settings[serverPortSetting] = serverPort;
 fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
 
 const keybindingsFile = path.join(userDir, 'keybindings.json');

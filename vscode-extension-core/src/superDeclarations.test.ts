@@ -167,11 +167,11 @@ const JVM_PRODUCTS = [
   '../../../intellij-vscode/intellij-server/package.json',
   '../../../intellij-vscode/intellij-server-experimental/package.json',
 ];
-/** `check-metadata-sync.mjs` copies the command into these products too. */
-const OTHER_PRODUCTS = [
-  '../../../intellij-vscode/goland-server/package.json',
-  '../../../intellij-vscode/datagrip-server/package.json',
-];
+/**
+ * `check-metadata-sync.mjs` copies the command into these products too.
+ * Go by GoLand has the command under its own ID: `goland-server/src/manifest.test.ts` checks it.
+ */
+const OTHER_PRODUCTS = ['../../../intellij-vscode/datagrip-server/package.json'];
 
 describe('"Go to Super" in the product manifests', () => {
   test('a JVM product shows Go to Super for the languages its server answers', () => {

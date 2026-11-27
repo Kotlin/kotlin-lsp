@@ -652,11 +652,11 @@ const JVM_PRODUCTS = [
   '../../../intellij-vscode/intellij-server-experimental/package.json',
 ];
 
-/** `check-metadata-sync.mjs` copies the command into these products too; they run no JVM debug session. */
-const OTHER_PRODUCTS = [
-  '../../../intellij-vscode/goland-server/package.json',
-  '../../../intellij-vscode/datagrip-server/package.json',
-];
+/**
+ * `check-metadata-sync.mjs` copies the command into these products too; they run no JVM debug session.
+ * Go by GoLand has the command under its own ID: `goland-server/src/manifest.test.ts` checks it.
+ */
+const OTHER_PRODUCTS = ['../../../intellij-vscode/datagrip-server/package.json'];
 
 describe('"Reload Changed Classes" in the product manifests', () => {
   test('a product without JVM debug sessions hides the copied command from the Command Palette', () => {
