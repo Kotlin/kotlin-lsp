@@ -214,6 +214,7 @@ object LSModCompletion {
         }
 
         val sentCount = minOf(MAX_TO_SEND, mList.size)
+        var choicesOverLimit = false
         val list = tracer.spanBuilder(SPAN_TO_LSP_ITEMS)
             .setAttribute("completion.candidates.count", mList.size.toLong())
             .setAttribute("completion.sent.count", sentCount.toLong())
@@ -229,7 +230,7 @@ object LSModCompletion {
 
                 // The items of an injection are performed on the host file, so only a host completion shares the copy.
                 val sharedCopy = if (host.file === items.file) ModCompletionSharedCopy(psiFile) else null
-                val allEdits = mList.subList(0, sentCount)
+                val expandedEdits = mList.subList(0, sentCount)
                     .flatMapIndexed { i, item: ModCompletionItem ->
                         val originalCommand = performItem(item, actionContext, sharedCopy, psiFile, prefixStart, position)
                         // The document a deferred command will be performed against: the item's own edit has removed
@@ -255,7 +256,10 @@ object LSModCompletion {
                                 )
                                 EditsWithMeta(i, item, edits, applyCommand, labelSuffix)
                             }
-                    }.take(MAX_TO_SEND)
+                    }
+                // A candidate with choices gives one item for each choice, so the items can be more than the candidates.
+                choicesOverLimit = expandedEdits.size > MAX_TO_SEND
+                val allEdits = expandedEdits.take(MAX_TO_SEND)
 
                 val minStartOffset = allEdits.minOfOrNull { document.offsetByPosition(it.edits.main.range.start) } ?: prefixStart
                 val minStartPosition = document.positionByOffset(minStartOffset)
@@ -292,7 +296,7 @@ object LSModCompletion {
                 }
             }
         StubTextInconsistencyException.checkStubTextConsistency(psiFile)
-        return CompletionList(isIncomplete = (mList.size > list.size), items = list)
+        return CompletionList(isIncomplete = mList.size > list.size || choicesOverLimit, items = list)
     }
 
     /**
