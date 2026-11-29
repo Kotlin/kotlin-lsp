@@ -118,9 +118,11 @@ abstract class LSRenameProviderBase(
         // A package of several directories renames one directory of it in prepareRenameProcessor.
         if (target is PsiDirectoryContainer) return null
         val refactoring = ModPlanRenameRefactoring.getInstance()
+        val startPlace = ModPlanRenameOptions.formatStartPlace(psiFile, TargetElementUtil.adjustOffset(psiFile, document, offset))
         val request = ModPlanRenameRefactoring.request(
             project, target, params.newName, substitute = true,
-            ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY).with(ModPlanRenameOptions.SKIP_READ_ONLY_USAGES, true))
+            ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY).with(ModPlanRenameOptions.SKIP_READ_ONLY_USAGES, true)
+                .with(ModPlanRenameOptions.START_PLACE, startPlace))
         @Suppress("DialogTitleCapitalization")
         val action = ModPlanCommandAction(refactoring, request, target, refactoring.title(), false)
         val actionContext = ActionContext(project, psiFile, offset, TextRange.create(offset, offset), null)
