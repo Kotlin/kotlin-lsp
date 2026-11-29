@@ -10,8 +10,11 @@ import com.intellij.lang.injection.InjectedLanguageManager
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModChooseAction
 import com.intellij.modcommand.ModCommand
+import com.intellij.modcommand.ModShowConflicts
+import com.intellij.modcommand.ModStartTemplate
 import com.intellij.modcompletion.ModCompletionItem
 import com.intellij.modcompletion.ModCompletionItemProvider
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.util.TextRange
@@ -224,9 +227,11 @@ object LSModCompletion {
                     val labelSuffix: String?,
                 )
 
+                // The items of an injection are performed on the host file, so only a host completion shares the copy.
+                val sharedCopy = if (host.file === items.file) ModCompletionSharedCopy(psiFile) else null
                 val allEdits = mList.subList(0, sentCount)
                     .flatMapIndexed { i, item: ModCompletionItem ->
-                        val originalCommand = item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT)
+                        val originalCommand = performItem(item, actionContext, sharedCopy, psiFile, prefixStart, position)
                         // The document a deferred command will be performed against: the item's own edit has removed
                         // the key by then, so the caret sits where the key started.
                         val keyStart = findKeyStart(document, prefixStart, item)
@@ -288,6 +293,56 @@ object LSModCompletion {
             }
         StubTextInconsistencyException.checkStubTextConsistency(psiFile)
         return CompletionList(isIncomplete = (mList.size > list.size), items = list)
+    }
+
+    /**
+     * The command of [item], performed on [sharedCopy] if there is one. In tests, the item is performed also on a copy of its own,
+     * and the edits of both commands must be equal.
+     */
+    private fun performItem(
+        item: ModCompletionItem,
+        actionContext: ActionContext,
+        sharedCopy: ModCompletionSharedCopy?,
+        psiFile: PsiFile,
+        prefixStart: Int,
+        caret: Int,
+    ): ModCommand {
+        if (sharedCopy == null) return item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT)
+        val command = sharedCopy.perform { item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT) }
+        if (sharedCopy.wasTaken && ApplicationManager.getApplication().isUnitTestMode) {
+            val expected = item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT)
+            check(sameEdits(psiFile, prefixStart, caret, expected, command)) {
+                "The item '${item.mainLookupString()}' gives another command on the shared copy.\nExpected: $expected\nActual: $command"
+            }
+        }
+        return command
+    }
+
+    /** True if [first] and [second] convert to the same edits, and the rest of both has the same commands. */
+    private fun sameEdits(psiFile: PsiFile, prefixStart: Int, caret: Int, first: ModCommand, second: ModCommand): Boolean {
+        val firstEdits = ModCompletionCommandConverter.split(psiFile, prefixStart, caret, first)
+        val secondEdits = ModCompletionCommandConverter.split(psiFile, prefixStart, caret, second)
+        if (firstEdits.main != secondEdits.main || firstEdits.edits != secondEdits.edits || firstEdits.format != secondEdits.format) {
+            return false
+        }
+        val firstRest = firstEdits.rest.unpack()
+        val secondRest = secondEdits.rest.unpack()
+        return firstRest.size == secondRest.size && firstRest.zip(secondRest).all { (a, b) -> sameCommand(a, b) }
+    }
+
+    /**
+     * True if [first] and [second] are equal. A template holds expressions, a chooser holds actions, and the conflicts hold PSI
+     * of the copy, which have no value equality: there the ranges, the names and the messages are compared.
+     */
+    private fun sameCommand(first: ModCommand, second: ModCommand): Boolean = when {
+        first is ModStartTemplate && second is ModStartTemplate ->
+            first.file == second.file && first.fields.size == second.fields.size &&
+            first.fields.zip(second.fields).all { (a, b) -> a.javaClass == b.javaClass && a.range() == b.range() }
+        first is ModChooseAction && second is ModChooseAction ->
+            first.title() == second.title() && first.actions().map { it.familyName } == second.actions().map { it.familyName }
+        first is ModShowConflicts && second is ModShowConflicts ->
+            first.conflicts().values.map { it.messages() } == second.conflicts().values.map { it.messages() }
+        else -> first == second
     }
 
     /**
