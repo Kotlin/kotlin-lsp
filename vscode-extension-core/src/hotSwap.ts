@@ -13,6 +13,7 @@ import * as vscode from 'vscode';
 import {
   CANCEL_REQUEST,
   type CancelArguments,
+  HOT_SWAP_CAPABILITY,
   HOT_SWAP_COMMAND,
   HOT_SWAP_REQUEST,
   HOT_SWAP_SETTING,
@@ -24,10 +25,8 @@ import {
   HotSwapBatches,
   HotSwapCancel,
   type HotSwapResponse,
-  HotSwapSessions,
   SaveCoalescer,
   hotSwapArguments,
-  hotSwapCapabilityOf,
   hotSwapContextValue,
   hotSwapErrorOutcome,
   hotSwapModeOf,
@@ -35,6 +34,7 @@ import {
   isHotSwapDocument,
   namedHotSwapOutcome,
 } from './hotSwapModel';
+import { DapCapabilitySessions } from './dapCapabilities';
 
 const STATUS_MESSAGE_MS = 5_000;
 const RESTART_ACTION = 'Restart';
@@ -52,8 +52,7 @@ const RESTART_ACTION = 'Restart';
  * notification at once; the batch ends once the server answered the cancelled request, or after a short timeout.
  */
 export function registerHotSwap(context: ExtensionContext, debugTypes: Iterable<string>): void {
-  const capabilities = new HotSwapSessions();
-  const sessions = new Map<string, DebugSession>();
+  const capabilities = new DapCapabilitySessions<DebugSession>(HOT_SWAP_CAPABILITY);
   const batches = new HotSwapBatches();
   // The cancel of the request in flight, by session id; a session has at most one, since batches run one at a time.
   const cancels = new Map<string, HotSwapCancel>();
@@ -106,7 +105,7 @@ export function registerHotSwap(context: ExtensionContext, debugTypes: Iterable<
     );
     // A session that ended meanwhile was stopped by the user: its answer says nothing new.
     // Not awaited: an open warning must not hold the next reload back.
-    if (outcome && sessions.has(session.id)) {
+    if (outcome && capabilities.has(session.id)) {
       void show(namedHotSwapOutcome(outcome, named ? session.name : undefined), session);
     }
     if (!cancel.isCancelled) return true;
@@ -119,14 +118,12 @@ export function registerHotSwap(context: ExtensionContext, debugTypes: Iterable<
    * the batch: the user cancelled the reload, not the reload of one session.
    */
   const reloadAll = async (): Promise<void> => {
-    const targets = capabilities
-      .capableSessions()
-      .map((id) => sessions.get(id))
-      .filter((session) => session !== undefined);
+    const targets = capabilities.capableSessions();
     const buildId = randomUUID();
     for (const session of targets) {
       // A session that ended while an earlier one reloaded is skipped.
-      if (sessions.has(session.id) && !(await reload(session, targets.length > 1, buildId))) return;
+      if (capabilities.has(session.id) && !(await reload(session, targets.length > 1, buildId)))
+        return;
     }
   };
 
@@ -139,11 +136,7 @@ export function registerHotSwap(context: ExtensionContext, debugTypes: Iterable<
       onWillReceiveMessage: (message: unknown) =>
         sendCancel(session, cancels.get(session.id)?.sent(message)),
       onDidSendMessage: (message: unknown) => {
-        const supported = hotSwapCapabilityOf(message);
-        if (supported === undefined) return;
-        sessions.set(session.id, session);
-        capabilities.record(session.id, supported);
-        refreshContext();
+        if (capabilities.read(session, message)) refreshContext();
       },
     }),
   };
@@ -168,7 +161,6 @@ export function registerHotSwap(context: ExtensionContext, debugTypes: Iterable<
     }),
     debug.onDidChangeActiveDebugSession(() => refreshContext()),
     debug.onDidTerminateDebugSession((session) => {
-      sessions.delete(session.id);
       capabilities.forget(session.id);
       refreshContext();
     }),

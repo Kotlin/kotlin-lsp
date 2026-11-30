@@ -1329,6 +1329,11 @@
         "category": "IntelliJ",
         "title": "Reload Changed Classes",
         "icon": "$(debug-restart-frame)"
+      },
+      {
+        "command": "jetbrains.debug.threadDump",
+        "category": "IntelliJ",
+        "title": "Get Thread Dump"
       }
     ],
     "menus": {
@@ -1348,12 +1353,22 @@
         {
           "command": "jetbrains.debug.reloadChangedClasses",
           "when": "inDebugMode && debugType =~ /^intellij_/"
+        },
+        {
+          "command": "jetbrains.debug.threadDump",
+          "when": "inDebugMode && debugType =~ /^intellij_/ && jetbrains.debug.threadDumpSupported"
         }
       ],
       "debug/toolBar": [
         {
           "command": "jetbrains.debug.reloadChangedClasses",
           "when": "debugType =~ /^intellij_/ && jetbrains.debug.hotSwapSupported"
+        }
+      ],
+      "debug/callstack/context": [
+        {
+          "command": "jetbrains.debug.threadDump",
+          "when": "debugType =~ /^intellij_/ && jetbrains.debug.threadDumpSupported"
         }
       ],
       "testing/item/result": [

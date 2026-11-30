@@ -12,11 +12,9 @@ import {
   HotSwapBatches,
   HotSwapCancel,
   type HotSwapTimers,
-  HotSwapSessions,
   SAVE_DEBOUNCE_MS,
   SaveCoalescer,
   hotSwapArguments,
-  hotSwapCapabilityOf,
   hotSwapContextValue,
   hotSwapErrorOutcome,
   hotSwapModeOf,
@@ -234,62 +232,6 @@ describe('hotSwapContextValue', () => {
     assert.equal(hotSwapContextValue('onSave', true), true);
     assert.equal(hotSwapContextValue('never', true), false);
     for (const mode of HOT_SWAP_MODES) assert.equal(hotSwapContextValue(mode, false), false, mode);
-  });
-});
-
-describe('hotSwapCapabilityOf', () => {
-  test('reads the capability from the initialize response', () => {
-    const initialize = (body: unknown, success = true) => ({
-      type: 'response',
-      command: 'initialize',
-      success,
-      body,
-    });
-    assert.equal(hotSwapCapabilityOf(initialize({ supportsHotSwapRequest: true })), true);
-    assert.equal(hotSwapCapabilityOf(initialize({ supportsHotSwapRequest: false })), false);
-    // An older server has no such capability: the session is known and cannot reload.
-    assert.equal(hotSwapCapabilityOf(initialize({ supportsThreadDump: true })), false);
-    assert.equal(hotSwapCapabilityOf(initialize(undefined)), false);
-    assert.equal(hotSwapCapabilityOf(initialize({ supportsHotSwapRequest: true }, false)), false);
-  });
-
-  test('every other message says nothing', () => {
-    assert.equal(hotSwapCapabilityOf({ type: 'event', event: 'output', body: {} }), undefined);
-    assert.equal(
-      hotSwapCapabilityOf({ type: 'response', command: 'launch', success: true }),
-      undefined,
-    );
-    assert.equal(hotSwapCapabilityOf(undefined), undefined);
-  });
-});
-
-describe('HotSwapSessions', () => {
-  test('tracks the capability per session id', () => {
-    const sessions = new HotSwapSessions();
-    assert.equal(sessions.supports(undefined), false);
-    sessions.record('a', true);
-    sessions.record('b', false);
-    assert.equal(sessions.supports('a'), true);
-    assert.equal(sessions.supports('b'), false);
-    assert.equal(sessions.supports('c'), false);
-    assert.equal(sessions.anySupported(), true);
-    sessions.forget('a');
-    assert.equal(sessions.supports('a'), false);
-    assert.equal(sessions.anySupported(), false);
-  });
-
-  // Like IntelliJ, a reload goes to every debug session, not only the focused one.
-  test('the capable sessions are every session that can reload, in initialize order', () => {
-    const sessions = new HotSwapSessions();
-    assert.deepEqual(sessions.capableSessions(), []);
-    sessions.record('a', true);
-    sessions.record('b', false);
-    sessions.record('c', true);
-    assert.deepEqual(sessions.capableSessions(), ['a', 'c']);
-    sessions.record('a', true);
-    assert.deepEqual(sessions.capableSessions(), ['c', 'a'], 'a restarted session goes last');
-    sessions.forget('c');
-    assert.deepEqual(sessions.capableSessions(), ['a']);
   });
 });
 

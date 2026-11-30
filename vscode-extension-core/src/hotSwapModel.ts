@@ -13,7 +13,7 @@ import { errorMessage } from './buildTaskModel';
 export const HOT_SWAP_REQUEST = 'intellij/hotSwap';
 
 /** The `initialize` capability a server that serves [HOT_SWAP_REQUEST] sets. */
-const HOT_SWAP_CAPABILITY = 'supportsHotSwapRequest';
+export const HOT_SWAP_CAPABILITY = 'supportsHotSwapRequest';
 
 /** The command behind the debug toolbar button. */
 export const HOT_SWAP_COMMAND = 'jetbrains.debug.reloadChangedClasses';
@@ -121,7 +121,7 @@ export function hotSwapOutcome(response: HotSwapResponse | undefined): HotSwapOu
  * The message VS Code answers a request with when the debug adapter stops before it answered: the user stopped the
  * session.
  */
-const STOPPED_SESSION_ERROR = 'canceled';
+export const STOPPED_SESSION_ERROR = 'canceled';
 
 /**
  * What the client shows when the request itself failed (`success=false`, which `customRequest` throws): a warning
@@ -165,51 +165,6 @@ function firstProblem(response: HotSwapResponse | undefined): string {
   if (message) return message.text.trim();
   if (response === undefined) return 'the debug adapter sent no answer';
   return FAILURE_BY_STATUS[response.status] ?? `unexpected status "${response.status}"`;
-}
-
-/** The wire shape of the DAP messages a tracker reads the capability from. */
-interface DapResponseMessage {
-  type?: string;
-  command?: string;
-  success?: boolean;
-  body?: Record<string, unknown>;
-}
-
-/**
- * Whether the session can reload, read off its `initialize` response; `undefined` for any other message. A failed
- * `initialize`, or a server too old to declare the capability, means it cannot.
- */
-export function hotSwapCapabilityOf(message: unknown): boolean | undefined {
-  const { type, command, success, body } = (message ?? {}) as DapResponseMessage;
-  if (type !== 'response' || command !== 'initialize') return undefined;
-  return success === true && body?.[HOT_SWAP_CAPABILITY] === true;
-}
-
-/** The capability of every running IntelliJ session, by session id, in the order the sessions initialized. */
-export class HotSwapSessions {
-  private readonly supported = new Map<string, boolean>();
-
-  record(sessionId: string, supported: boolean): void {
-    this.supported.delete(sessionId);
-    this.supported.set(sessionId, supported);
-  }
-
-  forget(sessionId: string): void {
-    this.supported.delete(sessionId);
-  }
-
-  supports(sessionId: string | undefined): boolean {
-    return sessionId !== undefined && this.supported.get(sessionId) === true;
-  }
-
-  anySupported(): boolean {
-    return [...this.supported.values()].includes(true);
-  }
-
-  /** The sessions a reload goes to: every session that can reload, in the order they initialized. */
-  capableSessions(): string[] {
-    return [...this.supported.entries()].filter(([, supported]) => supported).map(([id]) => id);
-  }
 }
 
 /** The timer functions [SaveCoalescer] and [HotSwapCancel] use; a test passes its own. */

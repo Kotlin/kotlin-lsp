@@ -25,6 +25,7 @@ import { createRunOutputTerminalFactory, stackTraceLinkProvider } from './runTer
 import { navigateToTrace } from './stackTrace';
 import { NAVIGATE_TO_FRAME_COMMAND } from './stackTraceNavigation';
 import { registerHotSwap } from './hotSwap';
+import { registerThreadDump } from './threadDump';
 
 /**
  * The launch configuration types, one per way of running a program: a plain JVM, or one type per build tool.
@@ -181,6 +182,7 @@ export function registerDapServer(context: ExtensionContext) {
     );
   }
   registerHotSwap(context, registered);
+  registerThreadDump(context, registered);
 
   context.subscriptions.push(
     window.registerTerminalLinkProvider(stackTraceLinkProvider),
