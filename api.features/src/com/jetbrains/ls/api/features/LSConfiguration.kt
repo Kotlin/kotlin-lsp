@@ -120,7 +120,7 @@ fun LSConfiguration(
 ): LSConfiguration {
     return LSConfiguration(
         entries = configurations.flatMap { it.entries },
-        plugins = configurations.flatMap { it.plugins },
+        plugins = configurations.flatMap { it.plugins }.distinct(),
         dapPlugins = configurations.asSequence().flatMap { it.entries }
             .filterIsInstance<DapPluginsProvider>().flatMap { it.plugins }
             .toList(),
