@@ -21,6 +21,7 @@ import com.jetbrains.ls.api.core.util.isSource
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.diagnostics.LSDiagnosticProvider
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Diagnostic
 import com.jetbrains.lsp.protocol.DiagnosticSeverity
@@ -44,18 +45,20 @@ class LSCommonInjectionInspectionDiagnosticProvider(
         val job = currentCoroutineContext().job
         val importInspectionProfile = server.config.importInspectionProfile
         val diagnostics = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            val injectedFiles = readAction {
-                val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction null
-                val hostDocument = virtualFile.findDocument() ?: return@readAction null
-                val hostFile = virtualFile.findPsiFile(project) ?: return@readAction null
-                if (!fileFilter(hostFile)) return@readAction null
-                if (!ProblemHighlightFilter.shouldHighlightFile(hostFile)) return@readAction null
-                if (!InjectionUtils.shouldInspectInjectedFiles(hostFile)) return@readAction null
-                InjectedFiles(hostDocument, lsCollectInjectedFiles(hostFile, job))
-            } ?: return@withAnalysisContextAndFileSettings emptyList()
-            val injectedLanguageManager = InjectedLanguageManager.getInstance(project)
-            injectedFiles.files.flatMap { injected ->
-                runInspections(injected, injectedFiles.hostDocument, injectedLanguageManager, importInspectionProfile)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                val injectedFiles = readAction {
+                    val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction null
+                    val hostDocument = virtualFile.findDocument() ?: return@readAction null
+                    val hostFile = virtualFile.findPsiFile(project) ?: return@readAction null
+                    if (!fileFilter(hostFile)) return@readAction null
+                    if (!ProblemHighlightFilter.shouldHighlightFile(hostFile)) return@readAction null
+                    if (!InjectionUtils.shouldInspectInjectedFiles(hostFile)) return@readAction null
+                    InjectedFiles(hostDocument, lsCollectInjectedFiles(hostFile, job))
+                } ?: return@withFileAnalysisWrappers emptyList()
+                val injectedLanguageManager = InjectedLanguageManager.getInstance(project)
+                injectedFiles.files.flatMap { injected ->
+                    runInspections(injected, injectedFiles.hostDocument, injectedLanguageManager, importInspectionProfile)
+                }
             }
         }
         diagnostics.forEach { diagnostic -> emit(diagnostic) }

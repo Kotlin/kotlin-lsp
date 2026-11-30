@@ -30,6 +30,7 @@ import com.jetbrains.ls.api.features.impl.common.modcommands.applyFixCodeAction
 import com.jetbrains.ls.api.features.impl.common.modcommands.stamps
 import com.jetbrains.ls.api.features.impl.common.modcommands.toLazyFix
 import com.jetbrains.ls.api.features.impl.common.modcommands.toModCommandFixes
+import com.jetbrains.ls.api.features.impl.common.modcommands.withPriority
 import com.jetbrains.ls.api.features.impl.kotlin.language.LSKotlinLanguage
 import com.jetbrains.ls.api.features.language.LSLanguage
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
@@ -138,12 +139,12 @@ internal object LSKotlinCompilerDiagnosticsFixesCodeActionProvider : LSCodeActio
                 val fixes = quickFixesFor(ktFile, editor, kaDiagnostic)
                 result += when {
                     server.config.clientSupportsLazyIntentions -> fixes.mapIndexed { index, fix ->
-                        deferredFixAction(documentUri, data, index, fix.name, stamp)
+                        deferredFixAction(documentUri, data, index, fix.name, stamp).withPriority(fix.priority)
                     }
                     // Flattening a choice tree performs every fix, so this client keeps the eager listing.
                     else -> fixes.flatMap { it.toModCommandFixes() }
                         .map { fix ->
-                            applyFixCodeAction(fix.name, CodeActionKind.QuickFix, fix.data, fix.data.stamps(virtualFile.url), data.diagnostic)
+                            applyFixCodeAction(fix.name, CodeActionKind.QuickFix, fix.data, fix.data.stamps(virtualFile.url), data.diagnostic, fix.priority)
                         }
                 }
             }

@@ -33,6 +33,7 @@ import com.jetbrains.ls.api.features.impl.common.modcommands.applyFixCodeAction
 import com.jetbrains.ls.api.features.impl.common.modcommands.stamps
 import com.jetbrains.ls.api.features.impl.common.modcommands.toModCommandFixes
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
@@ -62,23 +63,25 @@ class LSCommonIntentionFixesCodeActionProvider(
         if (!params.textDocument.isSource()) return@flow
 
         server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            readAction {
-                val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
-                val document = virtualFile.findDocument() ?: return@readAction emptyList()
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
-                val range = params.range.toTextRange(document)
-                val offset = range.startOffset
-                val psiElement = psiFile.findElementAt(offset)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
+                    val document = virtualFile.findDocument() ?: return@readAction emptyList()
+                    val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
+                    val range = params.range.toTextRange(document)
+                    val offset = range.startOffset
+                    val psiElement = psiFile.findElementAt(offset)
 
-                // TODO(bartekpacia): centralize common logging so it's not repeated N times across all LS*Providers
-                LOG.debug("request textDocument/diagnostic for ${virtualFile.name}")
+                    // TODO(bartekpacia): centralize common logging so it's not repeated N times across all LS*Providers
+                    LOG.debug("request textDocument/diagnostic for ${virtualFile.name}")
 
-                val selection = selectionOf(params, range)
-                val codeActions =
-                    (infoInspections(psiFile, offset, psiElement) + intentions(psiFile, offset, selection))
-                    .toList()
+                    val selection = selectionOf(params, range)
+                    val codeActions =
+                        (infoInspections(psiFile, offset, psiElement) + intentions(psiFile, offset, selection))
+                        .toList()
 
-                return@readAction codeActions
+                    return@readAction codeActions
+                }
             }
         }.forEach { codeAction -> emit(codeAction) }
     }
@@ -157,7 +160,7 @@ class LSCommonIntentionFixesCodeActionProvider(
             .filterNot { modCommandAction -> intentionBlacklist.containsImplementation(modCommandAction.javaClass.name) }
             .map(converter)
             .flatMap { modCommandAction -> modCommandAction.toModCommandFixes(actionContext) }
-            .map { fix -> applyFixCodeAction(fix.name, codeActionKind, fix.data, fix.data.stamps(fileUrl)) }
+            .map { fix -> applyFixCodeAction(fix.name, codeActionKind, fix.data, fix.data.stamps(fileUrl), priority = fix.priority) }
     }
 
     private val codeActionKind: CodeActionKind = CodeActionKind.Refactor

@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.api.features.impl.common.modcommands
 
+import com.intellij.codeInsight.intention.PriorityAction
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModChooseAction
 import com.intellij.modcommand.ModCommand
@@ -13,8 +14,16 @@ import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 
 /**
  * A single fix ready to be offered to the client: the [name] to show and the [data] the client applies.
+ * [priority] is the priority of the fix in the IDE popup, or `null` for the normal priority.
  */
-data class ModCommandFix(val name: String, val data: ModCommandData)
+data class ModCommandFix(val name: String, val data: ModCommandData, val priority: PriorityAction.Priority? = null)
+
+/**
+ * [this] fixes in the order of their [priority][ModCommandFix.priority] in the IDE popup, as `DefaultIntentionsOrderProvider`
+ * sorts them: [PriorityAction.Priority.TOP] first and [PriorityAction.Priority.BOTTOM] last. The sort is stable.
+ */
+fun List<ModCommandFix>.sortedByPriority(): List<ModCommandFix> =
+    sortedBy { fix -> (fix.priority ?: PriorityAction.Priority.NORMAL).ordinal }
 
 /**
  * One terminal command of an expanded choice tree, together with the [choiceNames] of the choices taken to
@@ -47,10 +56,11 @@ fun LazyFix.toModCommandFixes(maxFlattenedFixes: Int = DEFAULT_MAX_FLATTENED_FIX
             return emptyList()
         }
         val action = registerLazyFixes(server, virtualFile, listOf(this)).single()
-        return listOf(ModCommandFix(name, action))
+        return listOf(ModCommandFix(name, action, priority))
     }
     val performed = perform() ?: return emptyList()
     return performed.command.toModCommandFixes(name, performed.context, maxFlattenedFixes)
+        .map { fix -> fix.copy(priority = priority) }
 }
 
 /**
@@ -108,7 +118,7 @@ fun ModCommandAction.toLazyFix(context: ActionContext, name: String? = null): La
         LOG.warn("Failed to get presentation from mod command action $this", it)
     } ?: return null
 
-    return LazyFix.OfAction(name ?: presentation.name, this, context)
+    return LazyFix.OfAction(name ?: presentation.name, this, context, presentation.priority())
 }
 
 /**

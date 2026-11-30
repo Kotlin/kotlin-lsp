@@ -8,6 +8,7 @@ import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.diagnostics.LSDiagnosticProvider
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Diagnostic
 import com.jetbrains.lsp.protocol.DiagnosticSeverity
@@ -45,11 +46,13 @@ class LSCommonInspectionDiagnosticProvider(
         val onTheFly = true
         val importInspectionProfile = server.config.importInspectionProfile
         val diagnostics = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            return@withAnalysisContextAndFileSettings LSInspections.runInspections(
-                params, project, onTheFly, inspectionProfilePatcher,
-                importInspectionProfile = importInspectionProfile,
-            ) { _, problemDescriptor ->
-                LSP.json.encodeToJsonElement(lsInspectionManager.createDiagnosticData(problemDescriptor))
+            withFileAnalysisWrappers(params.textDocument, project) {
+                LSInspections.runInspections(
+                    params, project, onTheFly, inspectionProfilePatcher,
+                    importInspectionProfile = importInspectionProfile,
+                ) { _, problemDescriptor ->
+                    LSP.json.encodeToJsonElement(lsInspectionManager.createDiagnosticData(problemDescriptor))
+                }
             }
         }
         diagnostics.forEach { diagnostic ->

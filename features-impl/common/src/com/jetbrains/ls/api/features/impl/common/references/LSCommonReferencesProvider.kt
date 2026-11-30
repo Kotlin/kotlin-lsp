@@ -8,6 +8,7 @@ import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.TargetKind
 import com.jetbrains.ls.api.features.language.LSLanguage
 import com.jetbrains.ls.api.features.references.LSReferencesProvider
+import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.ReferenceParams
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +21,9 @@ class LSCommonReferencesProvider(
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getReferences(params: ReferenceParams, classify: Boolean): Flow<LSUsage> = channelFlow {
         server.withAnalysisContext {
-            lsUsages(project, params, targetKinds, classify).collect(::send)
+            withAllFileAnalysisWrappers(project) {
+                lsUsages(project, params, targetKinds, classify).collect(::send)
+            }
         }
     }
 }

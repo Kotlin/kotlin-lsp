@@ -1,10 +1,12 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.api.features.impl.common.modcommands
 
+import com.intellij.codeInsight.intention.PriorityAction
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.diagnostic.logger
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.features.LspServerBundle
+import com.jetbrains.ls.api.features.codeActions.withRank
 import com.jetbrains.ls.api.features.commands.LSCommandDescriptor
 import com.jetbrains.ls.api.features.commands.LSCommandDescriptorProvider
 import com.jetbrains.ls.api.features.commands.refuseStaleDocument
@@ -111,7 +113,7 @@ fun applyFixCommand(lazyAction: ModCommandData.LazyAction): Command = applyFixCo
 
 /**
  * A [CodeAction] which asks the client to apply [modCommandData] via [LSApplyFixCommandDescriptorProvider].
- * See [applyFixCommand] for [stamps].
+ * See [applyFixCommand] for [stamps]. [priority] is the priority of the fix in the IDE popup (see [withPriority]).
  */
 fun applyFixCodeAction(
     title: String,
@@ -119,9 +121,18 @@ fun applyFixCodeAction(
     modCommandData: ModCommandData,
     stamps: DocumentStamps,
     diagnostic: Diagnostic? = null,
+    priority: PriorityAction.Priority? = null,
 ): CodeAction = CodeAction(
     title = title,
     kind = kind,
     diagnostics = diagnostic?.let(::listOf),
     command = applyFixCommand(modCommandData, stamps),
-)
+).withPriority(priority)
+
+/**
+ * [this] action with the [priority] of its fix in the IDE popup, as its rank in its group (see [withRank]). The server
+ * then lists the actions of a group by their priority, as `DefaultIntentionsOrderProvider` sorts the IDE popup:
+ * [PriorityAction.Priority.TOP] first and [PriorityAction.Priority.BOTTOM] last.
+ */
+fun CodeAction.withPriority(priority: PriorityAction.Priority?): CodeAction =
+    if (priority == null) this else withRank(priority.ordinal - PriorityAction.Priority.NORMAL.ordinal)

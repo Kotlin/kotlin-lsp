@@ -7,6 +7,7 @@ import com.jetbrains.ls.api.features.partialResults.LSConcurrentResponseHandler
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.ReferenceParams
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 object LSReferences {
     /**
@@ -18,11 +19,14 @@ object LSReferences {
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun getReferences(params: ReferenceParams): List<ReferenceLocation> {
         val classify = server.config.clientSupportsReferenceKinds
-        return LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
-            partialResultToken = params.partialResultToken,
-            resultSerializer = ReferenceLocation.serializer(),
-            providers = configuration.entriesFor<LSReferencesProvider>(params.textDocument),
-            getResults = { referencesProvider -> referencesProvider.getReferences(params, classify).map { it.toReferenceLocation() } },
-        )
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
+                partialResultToken = params.partialResultToken,
+                resultSerializer = ReferenceLocation.serializer(),
+                providers = configuration.entriesFor<LSReferencesProvider>(params.textDocument),
+                getResults = { referencesProvider -> referencesProvider.getReferences(params, classify).map { it.toReferenceLocation() } },
+            )
+        }
     }
 }

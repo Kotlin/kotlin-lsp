@@ -13,6 +13,7 @@ import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
 import com.jetbrains.lsp.protocol.CodeActionParams
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 
 object LSCodeActions {
     val scope: Scope = Scope("lsp.codeActions")
@@ -20,26 +21,32 @@ object LSCodeActions {
 
     /**
      * Gives the code actions of all providers. The providers work concurrently.
-     * The response lists the actions by [LSCodeActionProvider.group], then in the order of the providers in the configuration.
+     * The response lists the actions by [LSCodeActionProvider.group], then by their rank ([withRank]), then in the order of the
+     * providers in the configuration.
      * Thus, a client menu, such as "Source Action..." in VS Code, shows the actions in the same order for each request.
      */
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun getCodeActions(params: CodeActionParams): List<CodeAction> {
-        return LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
-            partialResultToken = params.partialResultToken,
-            resultSerializer = CodeAction.serializer(),
-            providers = getProviders(params).sortedBy { it.group.ordinal }.withIndex().toList(),
-            listingOrder = { (index, _) -> index },
-            getResults = { (_, codeActionProvider) ->
-                tracer.traceProvider(
-                    spanName = "provider.codeAction",
-                    provider = codeActionProvider,
-                    resultsFlow = codeActionProvider
-                        .getCodeActions(params)
-                        .onEach { codeAction -> codeAction.ensureCanBeProvidedBy(codeActionProvider) },
-                )
-            },
-        )
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
+                partialResultToken = params.partialResultToken,
+                resultSerializer = CodeAction.serializer(),
+                providers = getProviders(params),
+                listingOrder = { codeActionProvider -> codeActionProvider.group.ordinal },
+                // The sort is stable, so the actions with the same rank keep the order of their providers in the configuration.
+                arrangeGroup = { codeActions -> codeActions.sortedBy { it.rank }.map { it.withoutRank() } },
+                getResults = { codeActionProvider ->
+                    tracer.traceProvider(
+                        spanName = "provider.codeAction",
+                        provider = codeActionProvider,
+                        resultsFlow = codeActionProvider
+                            .getCodeActions(params)
+                            .onEach { codeAction -> codeAction.ensureCanBeProvidedBy(codeActionProvider) },
+                    )
+                },
+            )
+        }
     }
 
     context(configuration: LSConfiguration)

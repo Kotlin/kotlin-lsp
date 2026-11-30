@@ -17,6 +17,7 @@ import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.util.maybeStripHtml
 import com.jetbrains.ls.api.features.impl.common.diagnostics.LSCommonInspectionDiagnosticProvider.Companion.diagnosticSource
 import com.jetbrains.ls.api.features.impl.common.modcommands.LazyFix
+import com.jetbrains.ls.api.features.impl.common.modcommands.sortedByPriority
 import com.jetbrains.ls.api.features.impl.common.modcommands.toLazyFix
 import com.jetbrains.ls.api.features.impl.common.modcommands.toModCommandFixes
 
@@ -47,12 +48,13 @@ internal class LSInspectionManager(
             ?.virtualFile?.url
         return SimpleDiagnosticData(
             diagnosticSource = diagnosticSource,
-            fixes = descriptor.fixes.orEmpty().flatMap { quickFix ->
-                val lazyFix = getLazyFix(quickFix, descriptor) ?: return@flatMap emptyList()
-                lazyFix
-                    .toModCommandFixes(MAX_FLATTENED_INSPECTION_FIXES)
-                    .map { fix -> fix.toDiagnosticQuickfixData(diagnosedFileUrl) }
-            },
+            fixes = descriptor.fixes.orEmpty()
+                .flatMap { quickFix ->
+                    val lazyFix = getLazyFix(quickFix, descriptor) ?: return@flatMap emptyList()
+                    lazyFix.toModCommandFixes(MAX_FLATTENED_INSPECTION_FIXES)
+                }
+                .sortedByPriority()
+                .map { fix -> fix.toDiagnosticQuickfixData(diagnosedFileUrl) },
         )
     }
 
@@ -81,12 +83,8 @@ internal class LSInspectionManager(
         }
 
         if (fix is IntentionAction) {
-            if (blacklistEntry != null) {
-                LOG.trace("Quick fix $fixClass is an IntentionAction, but it is blacklisted because of ${blacklistEntry.reason}")
-                return null
-            }
-
-            fix.asModCommandAction()?.toLazyFix(context)?.let { return it }
+            fix.toModCommandAction(quickFixBlacklist)?.toLazyFix(context)?.let { return it }
+            if (blacklistEntry != null) return null
         }
 
         if (fix is LocalQuickFix) {

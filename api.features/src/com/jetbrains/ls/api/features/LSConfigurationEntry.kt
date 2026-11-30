@@ -2,6 +2,8 @@
 package com.jetbrains.ls.api.features
 
 import com.intellij.ide.plugins.PluginMainDescriptor
+import com.intellij.openapi.project.Project
+import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.features.language.LSLanguage
 import com.jetbrains.ls.imports.api.BuildToolDriver
 import com.jetbrains.ls.snapshot.api.impl.core.InitConfigurationKey
@@ -10,6 +12,8 @@ import com.jetbrains.ls.snapshot.api.impl.core.LSConfigurationData
 import com.jetbrains.ls.snapshot.api.impl.core.SessionComponent
 import com.jetbrains.ls.snapshot.api.impl.core.WorkspaceComponent
 import com.jetbrains.ls.snapshot.api.impl.core.rocks.IndexingFileSystemProvider
+import com.jetbrains.lsp.protocol.TextDocumentIdentifier
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.KSerializer
 
 interface LSConfigurationEntry
@@ -72,3 +76,39 @@ class ExtraPluginsProvider(
     val plugins: List<PluginMainDescriptor> = emptyList(),
 ) : LSConfigurationEntry
 
+/**
+ * Wraps the analysis of a file of [supportedLanguages] in a common provider: the run of the inspections, of the
+ * annotators or of the intentions on the file. A language gives it when the whole analysis must run in a scope of the
+ * language, such as the TSKotlin request of JavaScript. For a language without this entry, the providers run the
+ * analysis as it is. A reference search reads the files of all languages, so it runs in each wrapper of the
+ * configuration, see [withAllFileAnalysisWrappers].
+ */
+interface LSFileAnalysisWrapper : LSLanguageSpecificConfigurationEntry {
+    /** Runs [body], the analysis of a file in [project]. The caller is in an analysis context and not in a read action. */
+    suspend fun <T> wrapAnalysis(project: Project, body: suspend () -> T): T
+}
+
+/**
+ * Runs [body], the analysis of the file of [document] in [project], in each [LSFileAnalysisWrapper] of the language of
+ * the file. The [LSConfiguration] of the coroutine context gives the wrappers. With no wrapper, it only runs [body].
+ */
+context(server: LSServer)
+suspend fun <T> withFileAnalysisWrappers(document: TextDocumentIdentifier, project: Project, body: suspend () -> T): T {
+    val wrappers = currentCoroutineContext()[LSConfiguration]?.entriesFor<LSFileAnalysisWrapper>(document).orEmpty()
+    return withWrappers(wrappers, project, body)
+}
+
+/**
+ * Runs [body], an analysis that reads the files of any language in [project], in each [LSFileAnalysisWrapper] of the
+ * [LSConfiguration] of the coroutine context. A reference search is such an analysis: the usages of a CSS class are
+ * in the TypeScript files too. With no wrapper, it only runs [body].
+ */
+suspend fun <T> withAllFileAnalysisWrappers(project: Project, body: suspend () -> T): T {
+    val wrappers = currentCoroutineContext()[LSConfiguration]?.entries<LSFileAnalysisWrapper>().orEmpty()
+    return withWrappers(wrappers, project, body)
+}
+
+private suspend fun <T> withWrappers(wrappers: List<LSFileAnalysisWrapper>, project: Project, body: suspend () -> T): T {
+    val wrapped = wrappers.foldRight(body) { wrapper, inner -> { wrapper.wrapAnalysis(project, inner) } }
+    return wrapped()
+}

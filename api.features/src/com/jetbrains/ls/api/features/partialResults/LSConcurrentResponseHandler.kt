@@ -6,8 +6,11 @@ import com.jetbrains.lsp.implementation.lspClient
 import com.jetbrains.lsp.implementation.streamResultsIfPossibleOrRespondDirectly
 import com.jetbrains.lsp.protocol.ProgressToken
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.buffer
@@ -32,6 +35,9 @@ internal object LSConcurrentResponseHandler {
     /**
      * @param listingOrder groups the providers: the results of a group with a lower order go first. The providers of one
      *   group give their results concurrently, in any order.
+     * @param arrangeGroup sorts or maps the results of one group of [listingOrder] before any of them is sent. It gets the
+     *   results in the order of the providers of the group. A group then streams in one part when all its providers finish.
+     *   The providers of a group and the later groups are still collected concurrently.
      * @param arrange sorts or trims all the results before any is sent, so nothing streams before the providers finish.
      */
     context(handlerContext: LspHandlerContext)
@@ -40,12 +46,16 @@ internal object LSConcurrentResponseHandler {
         resultSerializer: KSerializer<R>,
         providers: List<H>,
         listingOrder: (H) -> Int = { 0 },
+        arrangeGroup: ((List<R>) -> List<R>)? = null,
         arrange: ((List<R>) -> List<R>)? = null,
         getResults: (H) -> Flow<R>
     ): List<R> {
         if (providers.isEmpty()) return emptyList()
         val merged = providers.groupBy(listingOrder).toSortedMap().values
-            .map { group -> group.map { getResults(it) }.concurrentMerge() }
+            .map { group ->
+                if (arrangeGroup == null) group.map { getResults(it) }.concurrentMerge()
+                else flow { emitAll(arrangeGroup(group.collectConcurrentlyInOrder(getResults)).asFlow()) }
+            }
             .reduce { results, laterResults -> results.followedBy(laterResults) }
         val arranged = if (arrange == null) merged else flow { emitAll(arrange(merged.toList()).asFlow()) }
         return arranged.streamResultsIfPossibleOrRespondDirectly(lspClient, partialResultToken, resultSerializer)
@@ -54,6 +64,11 @@ internal object LSConcurrentResponseHandler {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun <R> List<Flow<R>>.concurrentMerge(): Flow<R> = asFlow().flattenMerge()
+
+    /** The results of all [this] providers, collected concurrently, in the order of the providers. */
+    private suspend fun <H, R> List<H>.collectConcurrentlyInOrder(getResults: (H) -> Flow<R>): List<R> = coroutineScope {
+        map { async { getResults(it).toList() } }.awaitAll().flatten()
+    }
 
     /** The results of [this], then those of [last]. Both are collected concurrently, [last] is held back until [this] completes. */
     private fun <R> Flow<R>.followedBy(last: Flow<R>): Flow<R> = channelFlow {

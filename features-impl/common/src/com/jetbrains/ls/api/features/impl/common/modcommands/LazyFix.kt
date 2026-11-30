@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.api.features.impl.common.modcommands
 
+import com.intellij.codeInsight.intention.PriorityAction
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModCommand
@@ -15,18 +16,22 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.uri
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.LspServerBundle
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.ls.kotlinLsp.requests.core.executeCommand
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionId
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionComponent
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionInfo
 import com.jetbrains.lsp.implementation.LspClient
+import com.jetbrains.lsp.protocol.DocumentUri
 import com.jetbrains.lsp.protocol.MessageType
 import com.jetbrains.lsp.protocol.ShowMessageNotificationType
 import com.jetbrains.lsp.protocol.ShowMessageParams
+import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import com.jetbrains.lsp.protocol.URI
 
 private val LOG = logger<LazyFix>()
@@ -49,6 +54,9 @@ sealed class LazyFix(
     /** The name to show to the user. It is available without performing the fix. */
     abstract val name: String
 
+    /** The priority of the fix in the IDE popup, or `null` for the normal priority. It orders the code actions. */
+    abstract val priority: PriorityAction.Priority?
+
     /** The command of this fix, or `null` if the fix does not apply anymore. Must run in a read action. */
     abstract fun perform(): ModCommandWithContext?
 
@@ -69,6 +77,7 @@ sealed class LazyFix(
         override val name: String,
         private val action: ModCommandAction,
         context: ActionContext,
+        override val priority: PriorityAction.Priority? = null,
     ) : LazyFix(context) {
         override fun perform(): ModCommandWithContext? {
             val currentContext = currentContext() ?: return null
@@ -102,6 +111,8 @@ sealed class LazyFix(
         private val descriptor: ProblemDescriptor,
         context: ActionContext,
     ) : LazyFix(context) {
+        override val priority: PriorityAction.Priority? get() = (quickFix as? PriorityAction)?.priority
+
         override fun perform(): ModCommandWithContext? {
             // A ModCommandQuickFix has no presentation to ask, so the descriptor answers whether it still applies.
             if (descriptor.psiElement?.isValid != true) return null
@@ -199,7 +210,8 @@ sealed interface LazyActionResult {
 
 /**
  * Performs [this] fix and converts the command it produced. Must run in a read action, in the analysis context
- * of the file the fix belongs to.
+ * and in the [LSFileAnalysisWrapper][com.jetbrains.ls.api.features.LSFileAnalysisWrapper] entries of the file the fix
+ * belongs to.
  *
  * The fix was offered without being performed, so two things that used to be settled before the client saw the
  * fix are only known here: whether the fix still applies, and whether its command has an LSP representation.
@@ -219,7 +231,9 @@ context(server: LSServer)
 suspend fun resolveLazyAction(lazyAction: ModCommandData.LazyAction): LazyActionResult {
     val (session, fix) = resolveLazyFix(lazyAction) ?: return LazyActionResult.NotAvailable
     return server.withAnalysisContextAndFileSettings(session.fileUri) {
-        readAction { fix.resolve(server) }
+        withFileAnalysisWrappers(TextDocumentIdentifier(DocumentUri(session.fileUri)), project) {
+            readAction { fix.resolve(server) }
+        }
     }
 }
 
@@ -236,7 +250,10 @@ suspend fun executeLazyAction(lazyAction: ModCommandData.LazyAction, client: Lsp
     }
     val (session, fix) = resolved
     server.withAnalysisContextAndFileSettings(session.fileUri) {
-        when (val result = readAction { fix.resolve(server) }) {
+        val result = withFileAnalysisWrappers(TextDocumentIdentifier(DocumentUri(session.fileUri)), project) {
+            readAction { fix.resolve(server) }
+        }
+        when (result) {
             is LazyActionResult.Resolved -> executeCommand(result.data, client)
             else -> client.reportLazyActionFailure(result)
         }

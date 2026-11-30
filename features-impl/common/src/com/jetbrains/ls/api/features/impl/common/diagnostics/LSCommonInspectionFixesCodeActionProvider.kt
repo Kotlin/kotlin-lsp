@@ -15,6 +15,7 @@ import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.codeActions.LSCodeActionProvider
 import com.jetbrains.ls.api.features.impl.common.modcommands.applyFixCodeAction
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
@@ -74,31 +75,33 @@ class LSCommonInspectionFixesCodeActionProvider(
         val inspectionIds = diagnostics.mapNotNullTo(mutableSetOf()) { it.code?.value?.content }
         if (inspectionIds.isEmpty()) return emptyList()
         return server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            val psiFile = readAction {
-                params.textDocument.findVirtualFile()?.findPsiFile(project)
-            } ?: return@withAnalysisContextAndFileSettings emptyList()
-            val document = readAction { psiFile.fileDocument }
-            val problems = LSInspections.runInspectionsOn(
-                psiFile = psiFile,
-                language = psiFile.language,
-                toLspRange = { it.toLspRange(document) },
-                onTheFly = false,
-                inspectionProfilePatcher = inspectionProfilePatcher,
-                importInspectionProfile = server.config.importInspectionProfile,
-                diagnosticDataFactory = { _, problemDescriptor ->
-                    LSP.json.encodeToJsonElement(lsInspectionManager.createDiagnosticData(problemDescriptor))
-                },
-                inspectionIds = inspectionIds,
-            )
-            // The fixes were stamped in this context, when they were computed, so the stamps match their text.
-            readAction {
-                val fileUrl = psiFile.virtualFile?.url
-                diagnostics.flatMap { diagnostic ->
-                    val problem = problems.firstOrNull {
-                        it.code == diagnostic.code && it.range == diagnostic.range && it.message == diagnostic.message
-                    } ?: return@flatMap emptyList()
-                    problem.diagnosticData<SimpleDiagnosticData>()?.fixes.orEmpty().map { quickFix ->
-                        quickFix.toCodeAction(fileUrl, diagnostic)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                val psiFile = readAction {
+                    params.textDocument.findVirtualFile()?.findPsiFile(project)
+                } ?: return@withFileAnalysisWrappers emptyList()
+                val document = readAction { psiFile.fileDocument }
+                val problems = LSInspections.runInspectionsOn(
+                    psiFile = psiFile,
+                    language = psiFile.language,
+                    toLspRange = { it.toLspRange(document) },
+                    onTheFly = false,
+                    inspectionProfilePatcher = inspectionProfilePatcher,
+                    importInspectionProfile = server.config.importInspectionProfile,
+                    diagnosticDataFactory = { _, problemDescriptor ->
+                        LSP.json.encodeToJsonElement(lsInspectionManager.createDiagnosticData(problemDescriptor))
+                    },
+                    inspectionIds = inspectionIds,
+                )
+                // The fixes were stamped in this context, when they were computed, so the stamps match their text.
+                readAction {
+                    val fileUrl = psiFile.virtualFile?.url
+                    diagnostics.flatMap { diagnostic ->
+                        val problem = problems.firstOrNull {
+                            it.code == diagnostic.code && it.range == diagnostic.range && it.message == diagnostic.message
+                        } ?: return@flatMap emptyList()
+                        problem.diagnosticData<SimpleDiagnosticData>()?.fixes.orEmpty().map { quickFix ->
+                            quickFix.toCodeAction(fileUrl, diagnostic)
+                        }
                     }
                 }
             }
