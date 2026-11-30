@@ -1171,12 +1171,12 @@
       {
         "title": "Inlay Hints",
         "properties": {
-          "jetbrains.kotlin.hints.settings.types.property": {
+          "jetbrains.kotlin.hints.type.property": {
             "type": "boolean",
             "default": true,
             "description": "Shows property types"
           },
-          "jetbrains.kotlin.hints.settings.types.variable": {
+          "jetbrains.kotlin.hints.type.variable": {
             "type": "boolean",
             "default": true,
             "description": "Shows local variable types"
@@ -1191,7 +1191,7 @@
             "default": true,
             "description": "Shows function parameter types"
           },
-          "jetbrains.kotlin.hints.settings.lambda.return": {
+          "jetbrains.kotlin.hints.lambda.return": {
             "type": "boolean",
             "default": true,
             "description": "Shows return expressions"
@@ -1201,7 +1201,7 @@
             "default": true,
             "description": "Shows implicit receivers and parameters"
           },
-          "jetbrains.kotlin.hints.settings.value.ranges": {
+          "jetbrains.kotlin.hints.value.ranges": {
             "type": "boolean",
             "default": true,
             "description": "Shows ranges"
