@@ -39,7 +39,6 @@ import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.util.fileName
 import com.jetbrains.ls.api.core.util.getLspLocation
 import com.jetbrains.ls.api.core.util.getLspLocationForDefinition
-import com.jetbrains.ls.api.core.util.htmlToPlainText
 import com.jetbrains.ls.api.core.util.intellijUriToLspUri
 import com.jetbrains.ls.api.core.util.lspUriToIntellijUri
 import com.jetbrains.ls.api.core.util.positionByOffset
@@ -361,7 +360,7 @@ sealed class ModCommandData {
             // A file outside the index of the server is not in its virtual file system, so a command addresses it by a
             // `mock` file of the same path.
             is ModUpdateFileText -> UpdateFileText(command.file.url.toFileUrl(), command.toEdits())
-            is ModDisplayMessage -> DisplayMessage(command.messageText.htmlToPlainText(), command.kind)
+            is ModDisplayMessage -> DisplayMessage(command.messageText, command.kind)
             // Relies on the custom `intellij/copyToClipboard` notification, so only clients,
             // which declare `copyToClipboard` can handle it; abort for the others.
             is ModCopyToClipboard -> when {
