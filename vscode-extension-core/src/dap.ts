@@ -19,6 +19,7 @@ import { parseEnv } from 'node:util';
 import { registerInitializationOptionsContributor } from './lspClient';
 import { getOutputChannel } from './extension';
 import { internalConsoleOptionsFor } from './consoleOptions';
+import { applyToolAliases } from './launchArguments';
 import { errorMessage } from './buildTaskModel';
 import { createRunOutputTerminalFactory, stackTraceLinkProvider } from './runTerminal';
 import { navigateToTrace } from './stackTrace';
@@ -114,19 +115,6 @@ export interface StepFilters {
   skipClassLoaders?: boolean;
 }
 
-/** A Gradle launch names a project and a source set, and passes Gradle its own arguments. */
-interface GradleLaunchConfig extends CommonLaunchConfig {
-  projectPath?: string;
-  sourceSet?: string;
-  gradleArgs?: string[];
-}
-
-/** A Bazel launch names a target label and passes Bazel its own options. */
-interface BazelLaunchConfig extends CommonLaunchConfig {
-  target?: string;
-  bazelArgs?: string[];
-}
-
 export function registerDapServer(context: ExtensionContext) {
   // One DAP server serves every configuration type: what differs is how a launch is configured, not how the session
   // is spoken.
@@ -163,13 +151,13 @@ export function registerDapServer(context: ExtensionContext) {
           config.env = { ...variables, ...config.env };
           delete config.envFile;
         }
+        return withConsoleDefaults(toLaunchArguments(config));
       } catch (e) {
         void window.showErrorMessage(
           `The "${config.type}" configuration cannot be used: ${errorMessage(e)}`,
         );
         return undefined;
       }
-      return withConsoleDefaults(toLaunchArguments(config));
     },
   };
 
@@ -272,26 +260,15 @@ async function envFileVariables(file: string): Promise<Record<string, string>> {
 
 /**
  * The configuration in the adapter's vocabulary: `tool` from the type, the tool's own fields as `projectPath`,
- * `sourceSet` and `toolArgs`. A JVM configuration's `classPaths`, `modulePaths`, `moduleName` and `javaExec` pass
- * through as they are: what the configuration spells, the server runs.
+ * `sourceSet` and `toolArgs` (`applyToolAliases`). A JVM configuration's `classPaths`, `modulePaths`, `moduleName`
+ * and `javaExec` pass through as they are: what the configuration spells, the server runs. Throws when a tool field
+ * has the wrong kind, naming the field as the user wrote it.
  */
 function toLaunchArguments(config: CommonLaunchConfig): CommonLaunchConfig {
   const tool = TOOL_BY_DEBUG_TYPE[config.type];
-  if (tool !== undefined) config.tool = tool;
-  switch (config.type) {
-    case GRADLE_DEBUG_TYPE: {
-      const gradle = config as GradleLaunchConfig;
-      config.toolArgs = gradle.gradleArgs;
-      break;
-    }
-    case BAZEL_DEBUG_TYPE: {
-      const bazel = config as BazelLaunchConfig;
-      config.projectPath = bazel.target;
-      config.toolArgs = bazel.bazelArgs;
-      break;
-    }
-    default:
-      break;
+  if (tool !== undefined) {
+    config.tool = tool;
+    applyToolAliases(tool, config);
   }
   return config;
 }
