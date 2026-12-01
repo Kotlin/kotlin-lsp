@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.api.features.impl.kotlin.configuration
 
+import com.intellij.java.refactoring.JavaRefactoringBundle
 import com.intellij.openapi.application.Application
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiComment
@@ -18,6 +19,7 @@ import com.jetbrains.ls.api.core.util.TargetKind
 import com.jetbrains.ls.api.features.KotlinFirCacheEntry
 import com.jetbrains.ls.api.features.WorkspaceComponentEntry
 import com.jetbrains.ls.api.features.impl.common.codeLens.LSRelatedItemsCodeLensProvider
+import com.jetbrains.ls.api.features.impl.common.copy.LSCommonCopyProvider
 import com.jetbrains.ls.api.features.impl.common.definitions.LSCommonDefinitionProvider
 import com.jetbrains.ls.api.features.impl.common.diagnostics.LSCommonInjectionInspectionDiagnosticProvider
 import com.jetbrains.ls.api.features.impl.common.diagnostics.LSCommonInjectionSyntaxErrorDiagnosticProvider
@@ -67,6 +69,8 @@ import com.jetbrains.ls.api.features.language.LSConfigurationPiece
 import com.jetbrains.ls.snapshot.api.impl.core.LSConfigurationData
 import com.jetbrains.ls.snapshot.api.impl.core.WorkspaceComponent
 import com.jetbrains.lsp.protocol.FoldingRangeKind
+import org.jetbrains.kotlin.idea.refactoring.copy.getCopyableElement
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtImportList
 
 val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
@@ -113,6 +117,9 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         LSKotlinExtractVariableProvider,
         LSSurroundWithCodeActionProvider(setOf(LSKotlinLanguage)),
         LSCommonSafeDeleteProvider(setOf(LSKotlinLanguage)),
+        LSCommonCopyProvider(setOf(LSKotlinLanguage), { JavaRefactoringBundle.message("copy.handler.copy.class") }) { leaf ->
+            leaf.getCopyableElement() as? KtClassOrObject
+        },
         LSJvmRenameDirectoryProvider,
         LSCommonFormattingProvider(setOf(LSKotlinLanguage)),
         LSCommonImplementationProvider(setOf(LSKotlinLanguage)),
