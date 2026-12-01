@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.kotlinLsp.requests.core
 
+import com.intellij.lang.Language
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModChooseAction
 import com.intellij.modcommand.ModCommand
@@ -36,6 +37,8 @@ import com.intellij.openapi.vfs.findDocument
 import com.intellij.psi.PsiPlace
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.ModCommandFeatureUsageReporter
+import com.jetbrains.ls.api.core.modCommandFeatureUsageReporter
 import com.jetbrains.ls.api.core.util.fileName
 import com.jetbrains.ls.api.core.util.getLspLocation
 import com.jetbrains.ls.api.core.util.getLspLocationForDefinition
@@ -313,6 +316,13 @@ sealed class ModCommandData {
     ) : ModCommandData()
 
     /**
+     * A [ModTriggerFeatureUsed]: the statistics get [featureId] after the client applied the edits of the steps before it, see
+     * [ModCommandFeatureUsageReporter]. [languageId] is the id of the language of the file of the command.
+     */
+    @Serializable
+    data class TriggerFeatureUsed(val featureId: String, val languageId: String) : ModCommandData()
+
+    /**
      * The [offset] and the [selection] of the context of a [ModChooseAction] in the text after the commands before
      * it. It does the work of the `ActionContextPointer` of `ModCommandExecutorImpl`. The client changes the
      * document, so the server keeps the place as offsets, not as PSI.
@@ -371,7 +381,7 @@ sealed class ModCommandData {
             chooserSite: ChooserSite? = null,
         ): ModCommandData? = when (command) {
             is ModNothing -> Nothing
-            is ModTriggerFeatureUsed -> Nothing // TODO: take feature usage into account when the command is actually executed by LSP client
+            is ModTriggerFeatureUsed -> TriggerFeatureUsed(command.featureId, actionContext.file.language.id)
             is ModCompositeCommand -> {
                 var site = chooserSite
                 Composite(command.commands.map { nested ->
@@ -628,7 +638,8 @@ suspend fun executeCommand(command: ModCommandData, client: LspClient): Boolean 
  * answers its own request with them, as `textDocument/rename` does. The client still gets the questions and the conflicts as requests.
  *
  * A [ModCommandData.Composite] still sends the edits before a step that refers to their result ([shouldSendEditsFirst]), such as a
- * navigation, and the returned edit then holds only the edits after that step.
+ * navigation, and the returned edit then holds only the edits after that step. The triggered features are reported before the client
+ * applies the returned edit.
  *
  * @return `null` when the user stopped the command
  */
@@ -636,6 +647,7 @@ context(_: LSServer, _: LSAnalysisContext)
 suspend fun executeCommandForEdit(command: ModCommandData, client: LspClient): WorkspaceEdit? {
     val buffer = PendingWorkspaceEdit()
     if (!executeStep(command, client, buffer)) return null
+    reportTriggeredFeatures(buffer)
     return WorkspaceEdit(documentChanges = buffer.changes.toList())
 }
 
@@ -655,6 +667,8 @@ internal suspend fun executeStep(command: ModCommandData, client: LspClient, buf
         ?: readDocumentFromDisk(fileUrl)
     when (command) {
         is ModCommandData.Nothing -> {}
+
+        is ModCommandData.TriggerFeatureUsed -> buffer.triggeredFeatures += command
 
         is ModCommandData.CreateFile -> {
             when (command.content) {
@@ -858,7 +872,7 @@ private suspend fun ModCommandData.ChooseAction.show(buffer: PendingWorkspaceEdi
  */
 private fun ModCommandData.shouldSendEditsFirst(buffer: PendingWorkspaceEdit): Boolean = when (this) {
     is ModCommandData.Nothing, is ModCommandData.Composite, is ModCommandData.CreateFile,
-    is ModCommandData.DeleteFile, is ModCommandData.MoveFile -> false
+    is ModCommandData.DeleteFile, is ModCommandData.MoveFile, is ModCommandData.TriggerFeatureUsed -> false
     // The client applies all edits of a file in one request to the text before the request.
     is ModCommandData.UpdateFileText -> buffer.hasTextEdit(fileUrl)
     else -> true
@@ -875,6 +889,12 @@ internal class PendingWorkspaceEdit {
     val sentVersions: MutableMap<String, Int> = mutableMapOf()
 
     val changes: MutableList<FileChange> = mutableListOf()
+
+    /**
+     * The features that the steps triggered. [sendEdits] reports them after the client applied the changes before them,
+     * [executeCommandForEdit] before it returns the changes.
+     */
+    val triggeredFeatures: MutableList<ModCommandData.TriggerFeatureUsed> = mutableListOf()
 
     /** The label of each step in [changes]. */
     val labels: MutableList<String> = mutableListOf()
@@ -899,16 +919,29 @@ internal class PendingWorkspaceEdit {
 }
 
 /**
- * Sends the changes of [buffer] as one `workspace/applyEdit`, so one undo in the client reverts them all.
+ * Sends the changes of [buffer] as one `workspace/applyEdit`, so one undo in the client reverts them all. Then it gives the
+ * [ModCommandFeatureUsageReporter] the triggered features of [buffer], because the client applied the changes before them.
  */
-context(_: LSServer)
+context(_: LSServer, analysisContext: LSAnalysisContext)
 private suspend fun LspClient.sendEdits(buffer: PendingWorkspaceEdit) {
-    if (buffer.changes.isEmpty()) return
-    // One step keeps its own label. Several steps have no common name, and the label is optional.
-    val label = buffer.labels.singleOrNull()
-    val edit = WorkspaceEdit(documentChanges = buffer.changes.toList())
-    buffer.clearChanges()
-    applyEditOrRefuse(label, edit)
+    if (buffer.changes.isNotEmpty()) {
+        // One step keeps its own label. Several steps have no common name, and the label is optional.
+        val label = buffer.labels.singleOrNull()
+        val edit = WorkspaceEdit(documentChanges = buffer.changes.toList())
+        buffer.clearChanges()
+        applyEditOrRefuse(label, edit)
+    }
+    reportTriggeredFeatures(buffer)
+}
+
+/** Gives the [ModCommandFeatureUsageReporter] the triggered features of [buffer], and removes them from it. */
+context(analysisContext: LSAnalysisContext)
+private fun reportTriggeredFeatures(buffer: PendingWorkspaceEdit) {
+    val reporter = analysisContext.project.modCommandFeatureUsageReporter
+    for (feature in buffer.triggeredFeatures) {
+        reporter?.report(feature.featureId, Language.findLanguageByID(feature.languageId))
+    }
+    buffer.triggeredFeatures.clear()
 }
 
 /**
@@ -1053,7 +1086,8 @@ internal fun ModCommandData.writtenFileUrls(): Sequence<String> = when (this) {
     is ModCommandData.Navigate,
     is ModCommandData.Nothing,
     is ModCommandData.ShowConflicts,
-    is ModCommandData.StartRename -> emptySequence()
+    is ModCommandData.StartRename,
+    is ModCommandData.TriggerFeatureUsed -> emptySequence()
 }
 
 @Serializable
