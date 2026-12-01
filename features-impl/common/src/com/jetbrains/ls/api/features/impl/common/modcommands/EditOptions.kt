@@ -38,7 +38,9 @@ import com.jetbrains.ls.api.core.util.maybeStripHtml
 import com.jetbrains.ls.api.features.LspServerBundle
 import com.jetbrains.ls.api.features.commands.refuseStaleDocument
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
+import com.jetbrains.ls.kotlinLsp.requests.core.PendingWorkspaceEdit
 import com.jetbrains.ls.kotlinLsp.requests.core.executeCommand
+import com.jetbrains.ls.kotlinLsp.requests.core.executeStep
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionId
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionComponent
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionInfo
@@ -344,7 +346,8 @@ internal fun OptionContainer.hasEditOptionsForm(): Boolean =
 
 /**
  * Asks the user to edit the options of [command], and executes the command that the answer produces. Returns `false`
- * when the user cancelled the form, like [executeCommand] does for a stopped command.
+ * when the user cancelled the form, like [executeCommand] does for a stopped command. The edits of the answer go
+ * to [buffer], and [executeCommand] sends them.
  *
  * A value which is not valid shows the form again, with the values of the user and the messages of the validators.
  * The analysis context stays open while the form is open. A change of the file of the command drops its session,
@@ -354,8 +357,7 @@ context(server: LSServer, _: LSAnalysisContext)
 internal suspend fun executeEditOptions(
     command: ModCommandData.EditOptions,
     client: LspClient,
-    changedFiles: MutableMap<String, String>,
-    sentVersions: MutableMap<String, Int>,
+    buffer: PendingWorkspaceEdit,
 ): Boolean {
     if (findSession(command.sessionId) == null) {
         client.showError(LspServerBundle.message("error.action.not.available"))
@@ -380,7 +382,7 @@ internal suspend fun executeEditOptions(
         val answered = result.values ?: return false
         val session = findSession(command.sessionId) ?: client.refuseStaleDocument()
         when (val outcome = readAction { session.apply(answered, server) }) {
-            is EditOptionsOutcome.Ready -> return executeCommand(outcome.data, client, changedFiles, sentVersions)
+            is EditOptionsOutcome.Ready -> return executeStep(outcome.data, client, buffer)
             is EditOptionsOutcome.Invalid -> {
                 values = values + answered
                 errors = outcome.errors

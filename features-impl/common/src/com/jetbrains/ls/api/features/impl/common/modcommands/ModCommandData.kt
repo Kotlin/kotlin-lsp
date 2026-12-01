@@ -65,6 +65,7 @@ import com.jetbrains.lsp.protocol.Command
 import com.jetbrains.lsp.protocol.CreateFile
 import com.jetbrains.lsp.protocol.DeleteFile
 import com.jetbrains.lsp.protocol.DocumentUri
+import com.jetbrains.lsp.protocol.FileChange
 import com.jetbrains.lsp.protocol.Location
 import com.jetbrains.lsp.protocol.MessageType
 import com.jetbrains.lsp.protocol.NotificationType
@@ -547,8 +548,10 @@ private fun ModUpdateFileText.toEdits(): List<ModCommandData.Edit> {
  * runs no further command, because the commands after the conflicts are the edits of the fix. This mirrors
  * [executeComposite][com.intellij.lang.impl.modcommand.ModCommandExecutorImpl] in the IDE.
  *
- * [changedFiles] holds the new text of each file this call already changed, because the document on disk is
- * behind until the client applies the edit. [sentVersions] holds the version the last edit of each file named.
+ * The edits of consecutive steps collect in a [PendingWorkspaceEdit], and the client gets them as one
+ * `workspace/applyEdit` ([sendEdits]). VS Code reverts one such request with one undo, as the IDE reverts the whole
+ * command. A [ModCommandData.Composite] sends the buffer before a step that refers to the result of the edits
+ * ([shouldSendEditsFirst]), and this function sends the rest at the end.
  *
  * Every edit is sent with [applyEditOrRefuse], so an edit the client does not apply stops the command, and a
  * [ModCommandData.Composite] runs no further step. When the edit names an old version, the user gets a message and
@@ -559,26 +562,32 @@ private fun ModUpdateFileText.toEdits(): List<ModCommandData.Edit> {
  * The steps of a [ModCommandData.Composite] are not checked again with stamps; the versions guard them. The
  * server handles a notification inline, as it reads it (`withLsp.kt` in `fleet/lsp.protocol`), and both clients send
  * `textDocument/didChange` before they answer `workspace/applyEdit`. So after the answer is awaited, the
- * server holds the new version and text of the client. The next edit takes that version only when that text is
- * the one in [changedFiles], so a change the user typed in between refuses the command. A client that answers
- * first still reports the version of the previous edit, so the next edit names it again, and the client rejects
- * it. That is a safe stop, never a wrong edit. [changedFiles] is still needed for a closed file: the server learns
- * its new text only from the file watcher, later.
+ * server holds the new version and text of the client. The next `workspace/applyEdit` takes that version only when
+ * that text is the one in [PendingWorkspaceEdit.changedFiles], so a change the user typed in between refuses the
+ * command. A client that answers first still reports the version of the previous request, so the next request names
+ * it again, and the client rejects it. That is a safe stop, never a wrong edit. [PendingWorkspaceEdit.changedFiles]
+ * is still needed for a closed file: the server learns its new text only from the file watcher, later.
  */
 context(_: LSServer, _: LSAnalysisContext)
-suspend fun executeCommand(
-    command: ModCommandData,
-    client: LspClient,
-    changedFiles: MutableMap<String, String> = mutableMapOf(),
-    sentVersions: MutableMap<String, Int> = mutableMapOf(),
-): Boolean {
+suspend fun executeCommand(command: ModCommandData, client: LspClient): Boolean {
+    val buffer = PendingWorkspaceEdit()
+    val proceed = executeStep(command, client, buffer)
+    client.sendEdits(buffer)
+    return proceed
+}
+
+/**
+ * Executes [command] as one step of [executeCommand]. An edit goes to [buffer], and the step does not send it.
+ */
+context(_: LSServer, _: LSAnalysisContext)
+internal suspend fun executeStep(command: ModCommandData, client: LspClient, buffer: PendingWorkspaceEdit): Boolean {
     suspend fun versionedEdit(fileUrl: String, sourceText: CharSequence, edits: List<TextEdit>): TextDocumentEdit =
-        client.versionedEdit(fileUrl, sourceText, edits, sentVersions[fileUrl]).also { edit ->
-            edit.textDocument.version?.let { sentVersions[fileUrl] = it }
+        client.versionedEdit(fileUrl, sourceText, edits, buffer.sentVersions[fileUrl]).also { edit ->
+            edit.textDocument.version?.let { buffer.sentVersions[fileUrl] = it }
         }
 
     fun findDocument(fileUrl: String): Document? =
-        changedFiles[fileUrl]?.let { DocumentImpl(it) }
+        buffer.changedFiles[fileUrl]?.let { DocumentImpl(it) }
         ?: VirtualFileManager.getInstance().findFileByUrl(fileUrl)?.findDocument()
         ?: readDocumentFromDisk(fileUrl)
     when (command) {
@@ -587,17 +596,13 @@ suspend fun executeCommand(
         is ModCommandData.CreateFile -> {
             when (command.content) {
                 is ModCommandData.CreateFile.Content.Text -> {
-                    client.applyEditOrRefuse(
-                        label = "Create ${command.fileUrl}",
-                        edit = WorkspaceEdit(
-                            documentChanges = listOf(
-                                CreateFile(DocumentUri(command.fileUrl.intellijUriToLspUri())),
-                                // The client has not opened a new file, so the edit names no version. An open one must be empty.
-                                versionedEdit(command.fileUrl, "", listOf(TextEdit(Range.BEGINNING, command.content.text))),
-                            ),
-                        ),
+                    buffer.add(
+                        "Create ${command.fileUrl}",
+                        CreateFile(DocumentUri(command.fileUrl.intellijUriToLspUri())),
+                        // The client has not opened a new file, so the edit names no version. An open one must be empty.
+                        versionedEdit(command.fileUrl, "", listOf(TextEdit(Range.BEGINNING, command.content.text))),
                     )
-                    changedFiles[command.fileUrl] = command.content.text
+                    buffer.changedFiles[command.fileUrl] = command.content.text
                 }
                 // Skip directory creation commands. Subsequent 'create file' or 'move file' command will create missing directories anyway.
                 is ModCommandData.CreateFile.Content.Directory -> {}
@@ -607,23 +612,14 @@ suspend fun executeCommand(
         }
 
         is ModCommandData.DeleteFile -> {
-            client.applyEditOrRefuse(
-                label = "Delete ${command.fileUrl}",
-                edit = WorkspaceEdit(
-                    documentChanges = listOf(DeleteFile(DocumentUri(command.fileUrl.intellijUriToLspUri()))),
-                ),
-            )
+            buffer.add("Delete ${command.fileUrl}", DeleteFile(DocumentUri(command.fileUrl.intellijUriToLspUri())))
         }
 
         is ModCommandData.MoveFile -> {
-            client.applyEditOrRefuse(
-                label = "Move ${command.fileUrl} to ${command.targetUrl}",
-                edit = WorkspaceEdit(
-                    documentChanges = listOf(
-                        RenameFile(
-                            DocumentUri(command.fileUrl.intellijUriToLspUri()), DocumentUri(command.targetUrl.intellijUriToLspUri())
-                        ),
-                    ),
+            buffer.add(
+                "Move ${command.fileUrl} to ${command.targetUrl}",
+                RenameFile(
+                    DocumentUri(command.fileUrl.intellijUriToLspUri()), DocumentUri(command.targetUrl.intellijUriToLspUri())
                 ),
             )
         }
@@ -651,15 +647,11 @@ suspend fun executeCommand(
                 LOG.warn("No document to update: ${command.fileUrl}")
             }
             else {
-                client.applyEditOrRefuse(
-                    label = "Update ${command.fileUrl}",
-                    edit = WorkspaceEdit(
-                        documentChanges = listOf(
-                            versionedEdit(command.fileUrl, doc.immutableCharSequence, command.edits.map { it.toTextEdit(doc) }),
-                        ),
-                    ),
+                buffer.add(
+                    "Update ${command.fileUrl}",
+                    versionedEdit(command.fileUrl, doc.immutableCharSequence, command.edits.map { it.toTextEdit(doc) }),
                 )
-                changedFiles[command.fileUrl] = command.applyEdits(doc.text)
+                buffer.changedFiles[command.fileUrl] = command.applyEdits(doc.text)
             }
         }
 
@@ -693,12 +685,13 @@ suspend fun executeCommand(
             // The IDE opens the editor of a template itself, so a new file is shown before its first snippet.
             val createdNotShownFiles = mutableSetOf<String>()
             for ([index, nested] in commands.withIndex()) {
+                if (nested.shouldSendEditsFirst(buffer)) client.sendEdits(buffer)
                 when (nested) {
                     is ModCommandData.CreateFile -> createdNotShownFiles += nested.fileUrl
                     is ModCommandData.Navigate -> createdNotShownFiles -= nested.fileUrl
                     is ModCommandData.Snippet -> if (createdNotShownFiles.remove(nested.fileUrl)) {
                         val caret = nested.vars.minOfOrNull { it.start } ?: 0
-                        executeCommand(ModCommandData.Navigate(nested.fileUrl, caret, caret, caret), client, changedFiles, sentVersions)
+                        executeStep(ModCommandData.Navigate(nested.fileUrl, caret, caret, caret), client, buffer)
                     }
                     else -> {}
                 }
@@ -707,7 +700,7 @@ suspend fun executeCommand(
                     // passes the same sublist as the tail, and it is what the change guard has to watch.
                     is ModCommandData.ShowConflicts ->
                         confirmConflicts(nested, commands.subList(index + 1, commands.size), client)
-                    else -> executeCommand(nested, client, changedFiles, sentVersions)
+                    else -> executeStep(nested, client, buffer)
                 }
                 if (!proceed) return false
             }
@@ -734,7 +727,7 @@ suspend fun executeCommand(
 
         is ModCommandData.StartRename -> {
             // `editor.action.rename` always renames at the caret, so the caret has to be moved onto the symbol first.
-            executeCommand(
+            executeStep(
                 command = ModCommandData.Navigate(
                     fileUrl = command.fileUrl,
                     selectionStart = command.selectionStart,
@@ -742,8 +735,7 @@ suspend fun executeCommand(
                     caret = command.selectionStart,
                 ),
                 client = client,
-                changedFiles = changedFiles,
-                sentVersions = sentVersions,
+                buffer = buffer,
             )
             client.notify(
                 notificationType = RunEditorCommandNotification,
@@ -772,13 +764,73 @@ suspend fun executeCommand(
             ),
         )
 
-        is ModCommandData.EditOptions -> return executeEditOptions(command, client, changedFiles, sentVersions)
+        // The edits of the answer go to the buffer, and the caller sends them.
+        is ModCommandData.EditOptions -> return executeEditOptions(command, client, buffer)
 
         // A lazy action is resolved by LSApplyFixCommandDescriptorProvider, before the analysis context this
         // function runs in is opened, so it never reaches here.
         is ModCommandData.LazyAction -> LOG.error("The lazy action $command was not resolved before execution")
     }
     return true
+}
+
+/**
+ * Whether the client must get the edits of [buffer] before this step of a [ModCommandData.Composite], because the
+ * step refers to their result.
+ */
+private fun ModCommandData.shouldSendEditsFirst(buffer: PendingWorkspaceEdit): Boolean = when (this) {
+    is ModCommandData.Nothing, is ModCommandData.Composite, is ModCommandData.CreateFile,
+    is ModCommandData.DeleteFile, is ModCommandData.MoveFile -> false
+    // The client applies all edits of a file in one request to the text before the request.
+    is ModCommandData.UpdateFileText -> buffer.hasTextEdit(fileUrl)
+    else -> true
+}
+
+/**
+ * The changes of the steps of one [executeCommand] that the client did not get yet. [sendEdits] sends them.
+ */
+internal class PendingWorkspaceEdit {
+    /** The new text of each file a step changed. The document on disk is behind until the client applies the edit. */
+    val changedFiles: MutableMap<String, String> = mutableMapOf()
+
+    /** The version that the last edit of each file named. */
+    val sentVersions: MutableMap<String, Int> = mutableMapOf()
+
+    val changes: MutableList<FileChange> = mutableListOf()
+
+    /** The label of each step in [changes]. */
+    val labels: MutableList<String> = mutableListOf()
+
+    /** Adds the [changes] of one step, which [label] names. */
+    fun add(label: String, vararg changes: FileChange) {
+        labels += label
+        this.changes += changes
+    }
+
+    /** Whether [changes] edit the text of the file of [fileUrl]. */
+    fun hasTextEdit(fileUrl: String): Boolean {
+        val uri = DocumentUri(fileUrl.intellijUriToLspUri())
+        return changes.any { it is TextDocumentEdit && it.textDocument.uri == uri }
+    }
+
+    /** Removes the [changes] and their [labels]. [changedFiles] and [sentVersions] stay for the next steps. */
+    fun clearChanges() {
+        changes.clear()
+        labels.clear()
+    }
+}
+
+/**
+ * Sends the changes of [buffer] as one `workspace/applyEdit`, so one undo in the client reverts them all.
+ */
+context(_: LSServer)
+private suspend fun LspClient.sendEdits(buffer: PendingWorkspaceEdit) {
+    if (buffer.changes.isEmpty()) return
+    // One step keeps its own label. Several steps have no common name, and the label is optional.
+    val label = buffer.labels.singleOrNull()
+    val edit = WorkspaceEdit(documentChanges = buffer.changes.toList())
+    buffer.clearChanges()
+    applyEditOrRefuse(label, edit)
 }
 
 /**
