@@ -9,12 +9,42 @@ import {
   Position,
   Range,
 } from 'vscode';
+import {
+  ApplyWorkspaceEditParams,
+  ApplyWorkspaceEditRequest,
+  ApplyWorkspaceEditResult,
+  CancellationToken,
+  CreateFile,
+  ResponseError,
+} from 'vscode-languageclient/node';
 import { getLspClient } from './lspClient';
+
+/** The files that an edit of the server creates while the client applies it. */
+const serverCreatedFiles = new Set<string>();
+
+/**
+ * Applies an edit of the server. A file that it creates gets its text from the same edit, after the file is created, so it is not
+ * offered a template: the template would be written into the text of the server.
+ */
+export async function applyServerEdit(
+  params: ApplyWorkspaceEditParams,
+  next: ApplyWorkspaceEditRequest.HandlerSignature,
+): Promise<ApplyWorkspaceEditResult | ResponseError<void>> {
+  const createdFiles = (params.edit.documentChanges ?? [])
+    .filter((change): change is CreateFile => 'kind' in change && change.kind === 'create')
+    .map((change) => Uri.parse(change.uri).toString());
+  createdFiles.forEach((file) => serverCreatedFiles.add(file));
+  try {
+    return await next(params, CancellationToken.None);
+  } finally {
+    createdFiles.forEach((file) => serverCreatedFiles.delete(file));
+  }
+}
 
 export function registerFileTemplates(context: ExtensionContext): void {
   context.subscriptions.push(
     workspace.onDidCreateFiles(async (event) => {
-      if (event.files.length === 1) {
+      if (event.files.length === 1 && !serverCreatedFiles.has(event.files[0].toString())) {
         await handleFileCreated(event.files[0]);
       }
     }),

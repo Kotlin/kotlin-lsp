@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Middleware } from 'vscode-languageclient/node';
+import { applyServerEdit } from './fileTemplates';
 import {
   copiedExternalHttpUrl,
   isJbaSignInUrl,
@@ -27,6 +28,10 @@ export const middleware: Middleware = {
         return result;
       }
     },
+  },
+
+  workspace: {
+    handleApplyEdit: applyServerEdit,
   },
 
   resolveInlayHint: async (hint, token, next) => {
