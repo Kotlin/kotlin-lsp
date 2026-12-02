@@ -15,6 +15,7 @@ import com.jetbrains.lsp.protocol.PrepareRenameResult
 import com.jetbrains.lsp.protocol.RenameFilesParams
 import com.jetbrains.lsp.protocol.RenameParams
 import com.jetbrains.lsp.protocol.WorkspaceEdit
+import kotlinx.coroutines.withContext
 
 object LSRename {
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
@@ -27,7 +28,10 @@ object LSRename {
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun prepareRename(params: PrepareRenameParams): PrepareRenameResult? {
         if (!params.textDocument.isSource()) return null
-        return configuration.entriesFor<LSRenameProvider>(params.textDocument).firstNotNullOfOrNull { it.prepareRename(params) }
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            configuration.entriesFor<LSRenameProvider>(params.textDocument).firstNotNullOfOrNull { it.prepareRename(params) }
+        }
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)

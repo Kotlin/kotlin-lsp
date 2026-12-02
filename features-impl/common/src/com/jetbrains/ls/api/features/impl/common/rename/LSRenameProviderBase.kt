@@ -35,6 +35,7 @@ import com.jetbrains.ls.api.features.impl.common.processors.failRenameIfRefused
 import com.jetbrains.ls.api.features.language.LSLanguage
 import com.jetbrains.ls.api.features.rename.LSRenameProvider
 import com.jetbrains.ls.api.features.textEdits.TextEditsComputer.DiffGranularity
+import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.ls.kotlinLsp.requests.core.executeCommand
 import com.jetbrains.lsp.implementation.LspHandlerContext
@@ -130,32 +131,39 @@ abstract class LSRenameProviderBase(
         return ModCommandData.from(action.perform(actionContext), actionContext, server)
     }
 
+    /**
+     * The range of the name at the position of [params]. The target search runs in each analysis wrapper of the
+     * configuration, because a resolve in TypeScript can call the TSKotlin checker.
+     */
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun prepareRename(params: PrepareRenameParams): PrepareRenameResult? {
         return server.withAnalysisContext {
-            readAction {
-                val virtualFile = params.findVirtualFile() ?: return@readAction null
-                val document = virtualFile.findDocument() ?: return@readAction null
-                val offset = document.offsetByPosition(params.position)
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction null
-                val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull()
-                if (target == null || !canRename(target)) {
-                    throwLspError(PrepareRenameRequestType, "This element cannot be renamed", Unit, ErrorCodes.InvalidParams, null)
-                }
-                val adjustedOffset = TargetElementUtil.adjustOffset(psiFile, document, offset)
-                // the client types the new name over the returned range, so only an identifier position can host it
-                val text = document.charsSequence
-                if (adjustedOffset >= text.length || !Character.isJavaIdentifierPart(text[adjustedOffset])) {
-                    throwLspError(PrepareRenameRequestType, "Rename is not available at this position", Unit, ErrorCodes.InvalidParams, null)
-                }
-                val leaf = PsiUtilCore.getElementAtOffset(psiFile, adjustedOffset)
-                if (leaf is PsiFile) return@readAction PrepareRenameResult.Default(true)
-                val range = renameRangeAt(psiFile, adjustedOffset) ?: injectedLeafRange(psiFile, offset)
-                    ?: referenceRangeInLeaf(psiFile, leaf, adjustedOffset) ?: leaf.textRange
-                if (range == null || range.isEmpty) return@readAction PrepareRenameResult.Default(true)
-                PrepareRenameResult.Labeled(range.toLspRange(document), placeholderFor(range.substring(text.toString())))
-            }
+            withAllFileAnalysisWrappers(project) { prepareRenameRange(params) }
         }
+    }
+
+    context(_: LSAnalysisContext)
+    private suspend fun prepareRenameRange(params: PrepareRenameParams): PrepareRenameResult? = readAction {
+        val virtualFile = params.findVirtualFile() ?: return@readAction null
+        val document = virtualFile.findDocument() ?: return@readAction null
+        val offset = document.offsetByPosition(params.position)
+        val psiFile = virtualFile.findPsiFile(project) ?: return@readAction null
+        val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull()
+        if (target == null || !canRename(target)) {
+            throwLspError(PrepareRenameRequestType, "This element cannot be renamed", Unit, ErrorCodes.InvalidParams, null)
+        }
+        val adjustedOffset = TargetElementUtil.adjustOffset(psiFile, document, offset)
+        // the client types the new name over the returned range, so only an identifier position can host it
+        val text = document.charsSequence
+        if (adjustedOffset >= text.length || !isNamePosition(text, adjustedOffset)) {
+            throwLspError(PrepareRenameRequestType, "Rename is not available at this position", Unit, ErrorCodes.InvalidParams, null)
+        }
+        val leaf = PsiUtilCore.getElementAtOffset(psiFile, adjustedOffset)
+        if (leaf is PsiFile) return@readAction PrepareRenameResult.Default(true)
+        val range = renameRangeAt(psiFile, adjustedOffset) ?: injectedLeafRange(psiFile, offset)
+            ?: referenceRangeInLeaf(psiFile, leaf, adjustedOffset) ?: leaf.textRange
+        if (range == null || range.isEmpty) return@readAction PrepareRenameResult.Default(true)
+        PrepareRenameResult.Labeled(range.toLspRange(document), placeholderFor(range.substring(text.toString())))
     }
 
     /**
@@ -168,6 +176,12 @@ abstract class LSRenameProviderBase(
     }
 
     protected open fun placeholderFor(identifierText: String): String = identifierText
+
+    /**
+     * Whether the character at [offset] of [text] is a part of a name, so that the client can type a new name over its token.
+     * A language with another form of a name overrides it.
+     */
+    protected open fun isNamePosition(text: CharSequence, offset: Int): Boolean = Character.isJavaIdentifierPart(text[offset])
 
     /**
      * The range the client edits when the name under the caret is a part of a bigger token, such as a
