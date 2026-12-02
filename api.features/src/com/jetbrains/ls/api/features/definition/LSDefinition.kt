@@ -13,6 +13,7 @@ import com.jetbrains.lsp.protocol.DefinitionParams
 import com.jetbrains.lsp.protocol.LocationLink
 import com.jetbrains.lsp.protocol.LocationOrLink
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 object LSDefinition {
     val scope: Scope = Scope("lsp.definition")
@@ -28,18 +29,21 @@ object LSDefinition {
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun getDefinition(params: DefinitionParams): List<LocationOrLink> {
         val links = server.config.clientSupportsDefinitionLinks
-        return LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
-            partialResultToken = params.partialResultToken,
-            resultSerializer = LocationOrLink.serializer(),
-            providers = configuration.entriesFor<LSDefinitionProvider>(params.textDocument),
-            getResults = { definitionProvider ->
-                tracer.traceProvider(
-                    spanName = "provider.definition",
-                    provider = definitionProvider,
-                    resultsFlow = definitionProvider.provideDefinitions(params).map { it.toLocationOrLink(links) },
-                )
-            },
-        )
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
+                partialResultToken = params.partialResultToken,
+                resultSerializer = LocationOrLink.serializer(),
+                providers = configuration.entriesFor<LSDefinitionProvider>(params.textDocument),
+                getResults = { definitionProvider ->
+                    tracer.traceProvider(
+                        spanName = "provider.definition",
+                        provider = definitionProvider,
+                        resultsFlow = definitionProvider.provideDefinitions(params).map { it.toLocationOrLink(links) },
+                    )
+                },
+            )
+        }
     }
 
     private fun LSDefinitionLocation.toLocationOrLink(links: Boolean): LocationOrLink {
