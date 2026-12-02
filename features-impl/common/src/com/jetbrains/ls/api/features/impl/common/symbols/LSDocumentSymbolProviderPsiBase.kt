@@ -4,6 +4,9 @@ package com.jetbrains.ls.api.features.impl.common.symbols
 import com.intellij.psi.PsiElement
 import com.jetbrains.ls.api.features.language.LSLanguage
 
-abstract class LSDocumentSymbolProviderPsiBase(supportedLanguage: LSLanguage) : LSDocumentSymbolProviderBase<PsiElement>() {
-    override val supportedLanguages: Set<LSLanguage> = setOf(supportedLanguage)
+/** The PSI document symbols of [supportedLanguages], such as the dialects of one language that share one customizer. */
+abstract class LSDocumentSymbolProviderPsiBase(
+    override val supportedLanguages: Set<LSLanguage>,
+) : LSDocumentSymbolProviderBase<PsiElement>() {
+    constructor(supportedLanguage: LSLanguage) : this(setOf(supportedLanguage))
 }
