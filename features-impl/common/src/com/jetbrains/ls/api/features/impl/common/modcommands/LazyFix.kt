@@ -20,12 +20,14 @@ import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.uri
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.LspServerBundle
+import com.jetbrains.ls.api.features.commands.refuseStaleDocument
 import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.ls.kotlinLsp.requests.core.executeCommand
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionId
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionComponent
 import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionInfo
+import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionState
 import com.jetbrains.lsp.implementation.LspClient
 import com.jetbrains.lsp.protocol.DocumentUri
 import com.jetbrains.lsp.protocol.MessageType
@@ -67,20 +69,25 @@ sealed class LazyFix(
      * valid there, so the file is resolved by its url again. Without this, the parts of the action that work
      * on [ActionContext.file], such as the caret tracking, silently degrade.
      */
-    protected fun currentContext(): ActionContext? = context.inCurrentAnalysisContext()
+    protected fun currentContext(findFileAgain: Boolean = false): ActionContext? =
+        context.inCurrentAnalysisContext(findFileAgain)
 
     /**
      * A fix backed by a [ModCommandAction], which covers an intention, a compiler-error fix, and an inspection
      * fix that adapts to a [ModCommandAction].
+     *
+     * [findsFileAgain] is set for a choice of a [ModCommandData.ChooserSite]: its context has the offsets of a
+     * newer text, so the fix always runs on the current file.
      */
     class OfAction(
         override val name: String,
         private val action: ModCommandAction,
         context: ActionContext,
         override val priority: PriorityAction.Priority? = null,
+        private val findsFileAgain: Boolean = false,
     ) : LazyFix(context) {
         override fun perform(): ModCommandWithContext? {
-            val currentContext = currentContext() ?: return null
+            val currentContext = currentContext(findsFileAgain) ?: return null
             // A null presentation means the same as `false` from IntentionAction#isAvailable, so it is how the
             // action reports that it does not apply anymore. A fix that was available when it was offered may
             // have become unavailable since.
@@ -130,10 +137,13 @@ sealed class LazyFix(
 
 /**
  * [this] context with its file resolved again by its url, or `null` when the url no longer resolves. A valid file
- * stays as it is. Must run in a read action.
+ * stays as it is, unless [findFileAgain] is set. Must run in a read action.
+ *
+ * A file of an earlier analysis context can stay valid with its old text. [findFileAgain] is for a context whose
+ * offsets point into a newer text, like the context of a [ModCommandData.ChooserSite].
  */
-internal fun ActionContext.inCurrentAnalysisContext(): ActionContext? {
-    if (file.isValid) return this
+internal fun ActionContext.inCurrentAnalysisContext(findFileAgain: Boolean = false): ActionContext? {
+    if (file.isValid && !findFileAgain) return this
     val virtualFile = VirtualFileManager.getInstance().findFileByUrl(file.viewProvider.virtualFile.url) ?: return null
     val psiFile = virtualFile.findPsiFile(project) ?: return null
     return withFile(psiFile)
@@ -155,9 +165,16 @@ class LazyActionSession(
 /**
  * Stores [fixes] and returns the reference to each of them, in the same order.
  *
+ * [isChooser] is set for the choices of a chooser, which [LazyActionSessionState.registerChoices] keeps.
+ *
  * Must run in a read action, because it reads the document of [virtualFile].
  */
-fun registerLazyFixes(server: LSServer, virtualFile: VirtualFile, fixes: List<LazyFix>): List<ModCommandData.LazyAction> {
+fun registerLazyFixes(
+    server: LSServer,
+    virtualFile: VirtualFile,
+    fixes: List<LazyFix>,
+    isChooser: Boolean = false,
+): List<ModCommandData.LazyAction> {
     if (fixes.isEmpty()) return emptyList()
     val uri = virtualFile.uri
     val session = LazyActionSession(
@@ -167,7 +184,8 @@ fun registerLazyFixes(server: LSServer, virtualFile: VirtualFile, fixes: List<La
         fileUri = uri,
         fixes = fixes,
     )
-    val id = server[LazyActionSessionComponent].register(session)
+    val sessions = server[LazyActionSessionComponent]
+    val id = if (isChooser) sessions.registerChoices(session) else sessions.register(session)
     return fixes.indices.map { index -> ModCommandData.LazyAction(id.id, index) }
 }
 
@@ -239,7 +257,8 @@ suspend fun resolveLazyAction(lazyAction: ModCommandData.LazyAction): LazyAction
 
 /**
  * Performs [lazyAction] and executes the command it produced. A failure is reported to the user as a message,
- * because the user did ask for the fix to run.
+ * because the user did ask for the fix to run. A choice of a chooser is refused when one of its
+ * [stamps][ModCommandData.LazyAction.stamps] changed, as a command of a listing is.
  */
 context(server: LSServer)
 suspend fun executeLazyAction(lazyAction: ModCommandData.LazyAction, client: LspClient) {
@@ -250,6 +269,11 @@ suspend fun executeLazyAction(lazyAction: ModCommandData.LazyAction, client: Lsp
     }
     val (session, fix) = resolved
     server.withAnalysisContextAndFileSettings(session.fileUri) {
+        val stamps = lazyAction.stamps
+        if (stamps != null && !readAction { stamps.matchCurrent() }) {
+            LOG.info("The documents changed since the chooser of the lazy action $lazyAction was shown: $stamps")
+            client.refuseStaleDocument()
+        }
         val result = withFileAnalysisWrappers(TextDocumentIdentifier(DocumentUri(session.fileUri)), project) {
             readAction { fix.resolve(server) }
         }

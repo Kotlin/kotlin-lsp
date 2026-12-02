@@ -57,9 +57,12 @@ import com.jetbrains.ls.api.features.impl.common.modcommands.OptionComponentData
 import com.jetbrains.ls.api.features.impl.common.modcommands.applyFixCommand
 import com.jetbrains.ls.api.features.impl.common.modcommands.executeEditOptions
 import com.jetbrains.ls.api.features.impl.common.modcommands.registerLazyFixes
+import com.jetbrains.ls.api.features.impl.common.modcommands.stampOf
 import com.jetbrains.ls.api.features.impl.common.modcommands.stampsOf
 import com.jetbrains.ls.api.features.impl.common.modcommands.toEditOptionsData
 import com.jetbrains.ls.api.features.impl.common.utils.showDocumentIfSupported
+import com.jetbrains.ls.snapshot.api.impl.core.LazyActionId
+import com.jetbrains.ls.snapshot.api.impl.core.LazyActionSessionComponent
 import com.jetbrains.lsp.implementation.LspClient
 import com.jetbrains.lsp.protocol.Command
 import com.jetbrains.lsp.protocol.CreateFile
@@ -284,9 +287,12 @@ sealed class ModCommandData {
      * to the server, which performs the fix and executes the command it produced. See
      * [LazyFix][com.jetbrains.ls.api.features.impl.common.modcommands.LazyFix] and
      * [executeLazyAction][com.jetbrains.ls.api.features.impl.common.modcommands.executeLazyAction].
+     *
+     * [stamps] are set only for a choice of a shown [ChooseAction]: the stamps of the text on which the client shows
+     * it. The fix is refused when one of them changed before it runs.
      */
     @Serializable
-    data class LazyAction(val sessionId: Long, val index: Int) : ModCommandData()
+    data class LazyAction(val sessionId: Long, val index: Int, val stamps: DocumentStamps? = null) : ModCommandData()
 
     /**
      * A [ModEditOptions] asks the user to edit the options of a form, and computes the next command from the answer.
@@ -306,6 +312,21 @@ sealed class ModCommandData {
         val sessionId: Long,
     ) : ModCommandData()
 
+    /**
+     * The [offset] and the [selection] of the context of a [ModChooseAction] in the text after the commands before
+     * it. It does the work of the `ActionContextPointer` of `ModCommandExecutorImpl`. The client changes the
+     * document, so the server keeps the place as offsets, not as PSI.
+     */
+    class ChooserSite(val offset: Int, val selection: TextRange) {
+        /** The place after [update] changes the text. */
+        fun after(update: ModUpdateFileText): ChooserSite = ChooserSite(
+            offset = update.translateOffset(offset, false),
+            selection = TextRange(update.translateOffset(selection.startOffset, false), update.translateOffset(selection.endOffset, false)),
+        )
+
+        /** [context] moved to the [offset] and the [selection] of this place. */
+        fun moveContext(context: ActionContext): ActionContext = ActionContext(context.project, context.file, offset, selection, null)
+    }
 
     companion object {
         /** A selectable [ModChooseAction] option: the [action] and its presentation [name]. */
@@ -333,6 +354,10 @@ sealed class ModCommandData {
          * This method can perform an action. A [ModChooseAction] with one selectable choice has no menu to show,
          * so the choice runs at once and its result is converted.
          *
+         * [chooserSite] is the place of [actionContext] in the text when the client starts [command], or `null`
+         * when the text is the current one. The choices of a [ModChooseAction] run at that place after the
+         * [ModUpdateFileText] commands of the file before the chooser. The client shows the chooser on that text.
+         *
          * The completion path does not start here.
          * [split][com.jetbrains.ls.api.features.impl.common.completion.ModCompletionCommandConverter.split] turns
          * the leading edits into the text of the completion item. Only the rest reaches this method, through
@@ -343,10 +368,18 @@ sealed class ModCommandData {
             command: ModCommand,
             actionContext: ActionContext,
             server: LSServer? = null,
+            chooserSite: ChooserSite? = null,
         ): ModCommandData? = when (command) {
             is ModNothing -> Nothing
             is ModTriggerFeatureUsed -> Nothing // TODO: take feature usage into account when the command is actually executed by LSP client
-            is ModCompositeCommand -> Composite(command.commands.map { from(it, actionContext, server) ?: return null })
+            is ModCompositeCommand -> {
+                var site = chooserSite
+                Composite(command.commands.map { nested ->
+                    val data = from(nested, actionContext, server, site) ?: return null
+                    site = site.after(nested, actionContext)
+                    data
+                })
+            }
             is ModNavigate -> Navigate(command.file.url.toFileUrl(), command.selectionStart, command.selectionEnd, command.caret)
             is ModCreateFile -> CreateFile(
                 command.file.url.toFileUrl(), when (val c = command.content) {
@@ -395,8 +428,12 @@ sealed class ModCommandData {
                             val virtualFile = actionContext.file.virtualFile ?: return null
                             // The choices are kept server-side and performed only once the user picks one, the
                             // same way a top-level fix is.
-                            val fixes = choices.map { LazyFix.OfAction(it.name, it.action, actionContext) }
-                            val actions = registerLazyFixes(server, virtualFile, fixes)
+                            // In a changed text, the choices run on the file as the client has it then.
+                            val choiceContext = chooserSite?.moveContext(actionContext) ?: actionContext
+                            val fixes = choices.map {
+                                LazyFix.OfAction(it.name, it.action, choiceContext, findsFileAgain = chooserSite != null)
+                            }
+                            val actions = registerLazyFixes(server, virtualFile, fixes, isChooser = true)
                             val entries = choices.mapIndexed { index, choice ->
                                 ChooseAction.Entry(choice.name, actions[index], (choice.action as? ModCommandActionWithKind)?.kind)
                             }
@@ -473,6 +510,16 @@ sealed class ModCommandData {
                 LOG.debug("Unsupported command $command")
                 null
             }
+        }
+
+        /** [this] place, or the place of [context], after the [ModUpdateFileText] commands of its file in [command]. */
+        private fun ChooserSite?.after(command: ModCommand, context: ActionContext): ChooserSite? = when (command) {
+            is ModCompositeCommand -> command.commands.fold(this) { site, nested -> site.after(nested, context) }
+            is ModUpdateFileText -> when (command.file) {
+                context.file.virtualFile -> (this ?: ChooserSite(context.offset, context.selection)).after(command)
+                else -> this
+            }
+            else -> this
         }
 
         fun convertTemplate(cmd: ModStartTemplate): Snippet {
@@ -753,16 +800,18 @@ internal suspend fun executeStep(command: ModCommandData, client: LspClient, buf
             )
         }
 
-        is ModCommandData.ChooseAction -> client.notify(
-            notificationType = ShowChooseActionMenuNotification,
-            params = ShowChooseActionMenuParams(
-                title = command.title,
-                entries = command.entries.map { entry ->
-                    // An entry is a lazy action, which computes its edits when the user picks it, so it needs no stamps.
-                    ChooseActionMenuEntry(entry.name, applyFixCommand(entry.action), entry.kind)
-                },
-            ),
-        )
+        is ModCommandData.ChooseAction -> {
+            val stamps = command.show(buffer)
+            client.notify(
+                notificationType = ShowChooseActionMenuNotification,
+                params = ShowChooseActionMenuParams(
+                    title = command.title,
+                    entries = command.entries.map { entry ->
+                        ChooseActionMenuEntry(entry.name, applyFixCommand(entry.action.copy(stamps = stamps)), entry.kind)
+                    },
+                ),
+            )
+        }
 
         // The edits of the answer go to the buffer, and the caller sends them.
         is ModCommandData.EditOptions -> return executeEditOptions(command, client, buffer)
@@ -772,6 +821,19 @@ internal suspend fun executeStep(command: ModCommandData, client: LspClient, buf
         is ModCommandData.LazyAction -> LOG.error("The lazy action $command was not resolved before execution")
     }
     return true
+}
+
+/**
+ * Keeps the choices of [this] chooser as the menu the client shows, and returns the stamps of the text on which the
+ * client shows it, or `null` when the session or the text is gone. That is the text after the edits of [buffer],
+ * which the client already got. A choice is refused when the user changes the text before the pick.
+ */
+context(server: LSServer, _: LSAnalysisContext)
+private suspend fun ModCommandData.ChooseAction.show(buffer: PendingWorkspaceEdit): DocumentStamps? {
+    val sessionId = entries.firstOrNull()?.action?.sessionId ?: return null
+    val fileUrl = server[LazyActionSessionComponent].show(LazyActionId.of(sessionId))?.fileUrl ?: return null
+    val stamp = buffer.changedFiles[fileUrl]?.let(DocumentStamp::of) ?: readAction { stampOf(fileUrl) } ?: return null
+    return mapOf(fileUrl to stamp)
 }
 
 /**

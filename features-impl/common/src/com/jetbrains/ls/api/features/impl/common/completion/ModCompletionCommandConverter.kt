@@ -34,11 +34,28 @@ import com.jetbrains.lsp.protocol.TextEdit
 import kotlinx.serialization.json.encodeToJsonElement
 
 object ModCompletionCommandConverter {
+  /**
+   * The edits of a completion item, and the [rest] of its command, which the LSP command of [toCommand] applies.
+   *
+   * [siteAfterEdits] is the place of the context in the text after the client applies the edits of a [deferred]
+   * item, or `null` when the [rest] needs no such place. The context that [toCommand] gets for such an item has the
+   * same offsets, and the range of [main] has the same place as LSP positions. The site is still necessary, because
+   * a site that is not `null` makes the choices of a chooser in [rest] find the file again. The PSI of the analysis
+   * stays valid with the text before the edits.
+   *
+   * For example, the `.var` chooser of `s.length().var<caret>` gives a [deferred] item. Its [main] removes `.var`,
+   * and its site is the offset after `s.length()`. When the user picks the choice that replaces all the occurrences,
+   * the choice runs at that offset on the file without `.var`.
+   *
+   * An item of [split] has no site. A chooser after an edit, like `[update, chooser]`, stays in the [rest] of such an
+   * item, and its choices run at the offsets and on the PSI of the text before the edit.
+   */
   data class Edits(
     val main: TextEdit,
     val edits: List<TextEdit>,
     val format: InsertTextFormat,
     val rest: ModCommand,
+    val siteAfterEdits: ModCommandData.ChooserSite? = null,
   )
 
   /**
@@ -316,6 +333,7 @@ object ModCompletionCommandConverter {
       edits = emptyList(),
       format = InsertTextFormat.PlainText,
       rest = command,
+      siteAfterEdits = ModCommandData.ChooserSite(offset = prefixStart, selection = TextRange.create(prefixStart, prefixStart)),
     )
   }
 
@@ -350,7 +368,7 @@ object ModCompletionCommandConverter {
       }
       if (rest.optional) return null
     }
-    val data = ModCommandData.from(rest, actionContext, server)
+    val data = ModCommandData.from(rest, actionContext, server, edits.siteAfterEdits)
                ?: ModCommandData.DisplayMessage("Unsupported command", ModDisplayMessage.MessageKind.ERROR)
     return Command(
       title = LspServerBundle.message("command.apply.completion"),
