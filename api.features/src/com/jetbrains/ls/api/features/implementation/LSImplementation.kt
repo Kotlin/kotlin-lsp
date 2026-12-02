@@ -11,6 +11,7 @@ import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.ImplementationParams
 import com.jetbrains.lsp.protocol.Location
 import com.jetbrains.lsp.protocol.Locations
+import kotlinx.coroutines.withContext
 
 object LSImplementation {
     val scope: Scope = Scope("lsp.implementation")
@@ -18,18 +19,21 @@ object LSImplementation {
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun getImplementation(params: ImplementationParams): Locations? {
-        val locations = LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
-            partialResultToken = params.partialResultToken,
-            resultSerializer = Location.serializer(),
-            providers = configuration.entriesFor<LSImplementationProvider>(params.textDocument),
-            getResults = { implementationProvider ->
-                tracer.traceProvider(
-                    spanName = "provider.implementation",
-                    provider = implementationProvider,
-                    resultsFlow = implementationProvider.provideImplementations(params),
-                )
-            },
-        )
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        val locations = withContext(configuration) {
+            LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
+                partialResultToken = params.partialResultToken,
+                resultSerializer = Location.serializer(),
+                providers = configuration.entriesFor<LSImplementationProvider>(params.textDocument),
+                getResults = { implementationProvider ->
+                    tracer.traceProvider(
+                        spanName = "provider.implementation",
+                        provider = implementationProvider,
+                        resultsFlow = implementationProvider.provideImplementations(params),
+                    )
+                },
+            )
+        }
         return if (locations.isEmpty()) null else Locations(locations)
     }
 }
