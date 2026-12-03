@@ -127,7 +127,7 @@ internal suspend fun failRefactoring(ex: Throwable, showNotificationWithError: B
 
 /** Reports the [LSRenameProcessor.failure] of [processor] as an LSP error. Returns when the rename ran. */
 context(_: LspHandlerContext)
-internal suspend fun failRenameIfRefused(processor: LSRenameProcessor, showNotificationWithError: Boolean) {
+suspend fun failRenameIfRefused(processor: LSRenameProcessor, showNotificationWithError: Boolean) {
     val failure = processor.failure ?: return
     val fallbackMessage = LspServerBundle.message("error.performing.refactoring")
     if (showNotificationWithError) {
