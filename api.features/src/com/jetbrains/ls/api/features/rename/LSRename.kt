@@ -22,7 +22,8 @@ object LSRename {
     suspend fun rename(params: RenameParams): WorkspaceEdit? {
         // A library or light document is read-only: a rename cannot start there, as in the IDE
         if (!params.textDocument.isSource()) return null
-        return configuration.entriesFor<LSRenameProvider>(params.textDocument).firstNotNullOfOrNull { it.rename(params) }
+        val trimmedParams = params.copy(newName = params.newName.trim())
+        return configuration.entriesFor<LSRenameProvider>(params.textDocument).firstNotNullOfOrNull { it.rename(trimmedParams) }
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
