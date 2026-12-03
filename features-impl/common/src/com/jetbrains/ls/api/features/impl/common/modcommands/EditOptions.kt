@@ -181,10 +181,19 @@ sealed interface OptionComponentData {
     @Serializable
     data class SelectorElement(val text: String, val secondaryText: String? = null, val groupName: String? = null)
 
-    /** An [OptGroup]. */
+    /**
+     * An [OptGroup]. A group with [columnLabels] is a grid, see [EditOptionsForm.columnLabels]. Each [HorizontalStack]
+     * of the [children] is then a row, and its children are the cells. The client keeps the cells of a row together.
+     * The [label] stands above the first column, and the [columnLabels] stand above the next columns. A checkbox
+     * without a label is a cell with only its box.
+     */
     @Serializable
     @SerialName("group")
-    data class Group(val label: String, val children: List<OptionComponentData>) : OptionComponentData
+    data class Group(
+        val label: String,
+        val children: List<OptionComponentData>,
+        val columnLabels: List<String>? = null,
+    ) : OptionComponentData
 
     /** An [OptHorizontalStack]. The client puts the [children] on one line. */
     @Serializable
@@ -213,6 +222,18 @@ sealed interface OptionComponentData {
     @Serializable
     @SerialName("checkboxPanel")
     data class CheckboxPanel(val checkboxes: List<Checkbox>) : OptionComponentData
+}
+
+/**
+ * What an [OptionContainer] of this server tells about its form in addition to its [OptPane]. A pane of the IDE has
+ * no place for it.
+ */
+interface EditOptionsForm {
+    /**
+     * The labels of the columns of [group] after its first column, when the group is a grid: a table of controls
+     * with a row for each [OptHorizontalStack] of the group. `null` for a group that is no grid.
+     */
+    fun columnLabels(group: OptGroup): List<String>?
 }
 
 /**
@@ -325,7 +346,8 @@ fun ModEditOptions<*>.toEditOptionsData(context: ActionContext, server: LSServer
     val virtualFile = context.file.virtualFile ?: return null
     val container = containerSupplier.get()
     val values = LinkedHashMap<String, JsonElement>()
-    val components = OptionPaneReader(container.optionController, values).read(container.optionsPane.components) ?: return null
+    val reader = OptionPaneReader(container.optionController, values, container as? EditOptionsForm)
+    val components = reader.read(container.optionsPane.components) ?: return null
     val session = EditOptionsSession(
         fileUrl = virtualFile.url,
         // A file without a document has no text to hash; its modification stamp still changes with the file.
@@ -342,7 +364,7 @@ fun ModEditOptions<*>.toEditOptionsData(context: ActionContext, server: LSServer
  * A pane which holds an [OptCustom] has no form. Must run in a read action.
  */
 internal fun OptionContainer.hasEditOptionsForm(): Boolean =
-    OptionPaneReader(optionController, LinkedHashMap()).read(optionsPane.components) != null
+    OptionPaneReader(optionController, LinkedHashMap(), this as? EditOptionsForm).read(optionsPane.components) != null
 
 /**
  * Asks the user to edit the options of [command], and executes the command that the answer produces. Returns `false`
@@ -421,7 +443,11 @@ private fun HtmlChunk?.toHtml(): String? = this?.toString()?.takeIf { it.isNotEm
  * Converts the components of a pane, and puts the value of each control into [values].
  * [read] returns `null` when a component or a value has no form on the client.
  */
-private class OptionPaneReader(private val controller: OptionController, private val values: MutableMap<String, JsonElement>) {
+private class OptionPaneReader(
+    private val controller: OptionController,
+    private val values: MutableMap<String, JsonElement>,
+    private val form: EditOptionsForm?,
+) {
     fun read(components: List<OptRegularComponent>): List<OptionComponentData>? =
         components.map { read(it) ?: return null }
 
@@ -499,7 +525,9 @@ private class OptionPaneReader(private val controller: OptionController, private
                 allowsEmpty = component.mode.allowsEmpty,
             )
         }
-        is OptGroup -> OptionComponentData.Group(component.label.text(), read(component.children) ?: return null)
+        is OptGroup -> OptionComponentData.Group(
+            component.label.text(), read(component.children) ?: return null, form?.columnLabels(component),
+        )
         is OptHorizontalStack -> OptionComponentData.HorizontalStack(read(component.children) ?: return null)
         is OptSeparator -> OptionComponentData.Separator(component.label?.text()?.takeIf { it.isNotEmpty() })
         is OptSettingLink -> OptionComponentData.SettingLink(component.displayName.text())

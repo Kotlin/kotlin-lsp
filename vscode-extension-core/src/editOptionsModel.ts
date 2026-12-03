@@ -64,7 +64,8 @@ export type OptionComponent =
       multiple: boolean;
       allowsEmpty: boolean;
     }
-  | { kind: 'group'; label: string; children: OptionComponent[] }
+  // With `columnLabels` the group is a grid: each horizontal stack is a row, and its children are the cells.
+  | { kind: 'group'; label: string; children: OptionComponent[]; columnLabels?: string[] | null }
   | { kind: 'horizontalStack'; children: OptionComponent[] }
   | { kind: 'separator'; label?: string | null }
   | { kind: 'settingLink'; label: string }
@@ -257,7 +258,9 @@ class FormRenderer {
       case 'multiSelector':
         return this.multiSelector(component);
       case 'group':
-        return `<fieldset><legend>${escapeHtml(component.label)}</legend>\n${this.components(component.children)}\n</fieldset>`;
+        return component.columnLabels
+          ? this.grid(component.label, component.columnLabels, component.children)
+          : `<fieldset><legend>${escapeHtml(component.label)}</legend>\n${this.components(component.children)}\n</fieldset>`;
       case 'horizontalStack':
         return `<div class="stack">\n${this.components(component.children)}\n</div>`;
       case 'separator':
@@ -276,12 +279,53 @@ class FormRenderer {
     }
   }
 
-  private checkbox(component: CheckboxComponent): string {
+  /**
+   * Renders a group with column labels as a grid: a table of controls. Each horizontal stack of the group is a row,
+   * and its children are the cells, so a narrow form keeps the controls of a row together. The label of the group
+   * stands above the first column. A checkbox without a label is only its box. Its name for a screen reader is the
+   * label of its column and the label of the first checkbox of its row.
+   */
+  private grid(label: string, columnLabels: string[], children: OptionComponent[]): string {
+    const labels = [label, ...columnLabels];
+    const header = labels.map(
+      (text) => `<div class="grid-cell grid-label">${escapeHtml(text)}</div>`,
+    );
+    const rows = children.map((child) => {
+      const cells = child.kind === 'horizontalStack' ? child.children : [child];
+      const first = cells[0];
+      const rowName = first?.kind === 'checkbox' ? first.label : '';
+      return cells.map(
+        (cell, column) =>
+          `<div class="grid-cell">\n${this.cell(cell, labels[column], rowName)}\n</div>`,
+      );
+    });
+    const lines = [header, ...rows].map(
+      (cells) => `<div class="grid-row">\n${cells.join('\n')}\n</div>`,
+    );
+    return `<div class="grid" role="group" aria-label="${escapeHtml(label)}">\n${lines.join('\n')}\n</div>`;
+  }
+
+  private cell(
+    component: OptionComponent,
+    columnLabel: string | undefined,
+    rowName: string,
+  ): string {
+    const bare =
+      component.kind === 'checkbox' && component.label === '' && columnLabel !== undefined;
+    if (!bare) return this.component(component);
+    return this.checkbox(component, rowName === '' ? columnLabel : `${columnLabel}: ${rowName}`);
+  }
+
+  /** Renders a checkbox. With [name], the checkbox has no label beside it, and [name] is its name for a screen reader. */
+  private checkbox(component: CheckboxComponent, name?: string): string {
     const id = this.id();
     const checked = this.params.values[component.bindId] === true ? ' checked' : '';
+    const label =
+      name === undefined ? `<label for="${id}">${escapeHtml(component.label)}</label>` : '';
+    const ariaLabel = name === undefined ? '' : ` aria-label="${escapeHtml(name)}"`;
     const lines = [
-      `<div class="row"><input type="checkbox" id="${id}"${this.bind(component.bindId, 'checkbox')}${checked}>` +
-        `<label for="${id}">${escapeHtml(component.label)}</label></div>`,
+      `<div class="row"><input type="checkbox" id="${id}"${this.bind(component.bindId, 'checkbox')}${checked}${ariaLabel}>` +
+        `${label}</div>`,
       this.description(component.description),
       this.error(component.bindId),
     ];
@@ -522,6 +566,13 @@ select.selector:focus option:checked { background: var(--vscode-list-activeSelec
 fieldset { border: none; padding: 0; margin: 12px 0; }
 legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
 fieldset > :not(legend) { margin-left: 12px; }
+.grid { display: table; margin: 12px 0; border-collapse: collapse; }
+.grid-row { display: table-row; }
+.grid-cell { display: table-cell; vertical-align: top; padding: 0; }
+.grid-cell:not(:first-child) { padding-left: 12px; white-space: nowrap; }
+.grid-cell > .row { margin: 3px 0; flex-wrap: nowrap; align-items: flex-start; }
+.grid-cell > .row > input { flex: none; }
+.grid-label { font-weight: 600; padding-bottom: 4px; }
 hr { border: none; border-top: 1px solid var(--vscode-panel-border); margin: 12px 0; }
 .separator { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--vscode-descriptionForeground); }
 .separator::after { content: ""; flex: 1; border-top: 1px solid var(--vscode-panel-border); }

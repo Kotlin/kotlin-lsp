@@ -246,6 +246,65 @@ test('shows no group header when all elements of a multi selector are in one gro
   assert.match(html, /<option value="0">b<\/option><option value="1">a<\/option>/);
 });
 
+test('renders a group with column labels as a grid, with only the box of a checkbox without a label', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'group',
+          label: 'Declarations',
+          columnLabels: ['Exported'],
+          children: [
+            {
+              kind: 'horizontalStack',
+              children: [
+                { kind: 'checkbox', bindId: 'method.0', label: 'Get() int' },
+                { kind: 'checkbox', bindId: 'exported.0', label: '' },
+              ],
+            },
+          ],
+        },
+      ],
+      values: { 'method.0': false, 'exported.0': true },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /<div class="grid-cell grid-label">Declarations<\/div>\n<div class="grid-cell grid-label">Exported<\/div>/,
+  );
+  assert.match(
+    html,
+    /data-bind="method\.0" data-kind="checkbox"><label for="c0">Get\(\) int<\/label>/,
+  );
+  assert.match(
+    html,
+    /data-bind="exported\.0" data-kind="checkbox" checked aria-label="Exported: Get\(\) int"><\/div>/,
+  );
+  assert.doesNotMatch(html, /<fieldset>/);
+});
+
+test('renders a group without column labels as before', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'group',
+          label: 'Declarations',
+          children: [{ kind: 'checkbox', bindId: 'method.0', label: '' }],
+        },
+      ],
+      values: { 'method.0': false },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(html, /<fieldset><legend>Declarations<\/legend>/);
+  assert.match(html, /data-bind="method\.0" data-kind="checkbox"><label for="c0"><\/label>/);
+  assert.doesNotMatch(html, /class="grid"/);
+});
+
 test('accepts only well-formed messages of the webview', () => {
   assert.deepEqual(parseEditOptionsMessage({ type: 'cancel' }), { type: 'cancel' });
   assert.deepEqual(
