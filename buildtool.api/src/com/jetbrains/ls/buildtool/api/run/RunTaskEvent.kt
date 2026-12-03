@@ -6,8 +6,15 @@ import com.intellij.openapi.util.NlsSafe
 sealed interface RunTaskEvent {
     /** A message of the tool integration itself, not of the tool or the program. */
     data class SystemOutput(val line: @NlsSafe String) : RunTaskEvent
-    data class StdOutput(val line: @NlsSafe String) : RunTaskEvent
-    data class StdErrOutput(val line: @NlsSafe String) : RunTaskEvent
+
+    /**
+     * Output of the program. [line] is one line without its line end. With [lineEnd] `false` it is a text that has no
+     * line end yet, for example a prompt: the next output continues the same line. See [forEachOutputPart].
+     */
+    data class StdOutput(val line: @NlsSafe String, val lineEnd: Boolean = true) : RunTaskEvent
+
+    /** Error output of the program, line by line as [StdOutput]. */
+    data class StdErrOutput(val line: @NlsSafe String, val lineEnd: Boolean = true) : RunTaskEvent
 
     /** The program accepts a debugger at [host]:[port]. Sent once, only for a request with `debug = true`. */
     data class DebuggerReady(val host: String, val port: Int) : RunTaskEvent

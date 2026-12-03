@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.InputStream
 import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -125,10 +126,10 @@ private suspend fun runProcess(
     softStop: Job,
 ): Int = coroutineScope {
     val stdout = launch(Dispatchers.IO) {
-        process.inputStream.bufferedReader().forEachLine { events.trySend(RunTaskEvent.StdOutput(it)) }
+        process.inputStream.forEachOutputPart { text, lineEnd -> events.trySend(RunTaskEvent.StdOutput(text, lineEnd)) }
     }
     val stderr = launch(Dispatchers.IO) {
-        process.errorStream.bufferedReader().forEachLine { events.trySend(RunTaskEvent.StdErrOutput(it)) }
+        process.errorStream.forEachOutputPart { text, lineEnd -> events.trySend(RunTaskEvent.StdErrOutput(text, lineEnd)) }
     }
     val pump = if (input != null) pumpInput(process, input) else {
         withContext(Dispatchers.IO) { process.outputStream.close() }
@@ -232,3 +233,37 @@ fun jdwpAgent(port: Int): String = "-agentlib:jdwp=transport=dt_socket,server=y,
  * premain runs after the attach and reads the settings the debugger wrote for it (LSP-2442).
  */
 fun jdwpFirst(debugPort: Int?, vmArgs: List<String>): List<String> = listOfNotNull(debugPort?.let(::jdwpAgent)) + vmArgs
+
+/**
+ * Reads the output of a program until its end and gives [onText] the text as it arrives. A whole line comes without
+ * its line end (`\n` or `\r\n`) and with `lineEnd = true`. When the program writes no more for the moment, the text
+ * after the last line end comes with `lineEnd = false`: a prompt reaches the reader before its answer. The reader
+ * cannot tell a program that waits from one that ended, so a last text without a line end comes the same way. A `\r`
+ * at the end of such a text waits for the next read, because it can be the start of `\r\n`.
+ */
+fun InputStream.forEachOutputPart(onText: (text: String, lineEnd: Boolean) -> Unit) {
+    // The reader blocks at most once per read, so a read gives what the program wrote so far.
+    val reader = reader(Charsets.UTF_8)
+    val buffer = CharArray(8192)
+    val pending = StringBuilder()
+    while (true) {
+        val count = reader.read(buffer)
+        if (count < 0) break
+        var start = 0
+        for (index in 0 until count) {
+            if (buffer[index] != '\n') continue
+            pending.appendRange(buffer, start, index)
+            if (pending.endsWith('\r')) pending.setLength(pending.length - 1)
+            onText(pending.toString(), true)
+            pending.setLength(0)
+            start = index + 1
+        }
+        pending.appendRange(buffer, start, count)
+        if (reader.ready()) continue
+        val end = if (pending.endsWith('\r')) pending.length - 1 else pending.length
+        if (end == 0) continue
+        onText(pending.substring(0, end), false)
+        pending.delete(0, end)
+    }
+    pending.removeSuffix("\r").takeIf { it.isNotEmpty() }?.let { onText(it.toString(), false) }
+}
