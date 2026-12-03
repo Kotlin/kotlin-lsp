@@ -67,6 +67,7 @@ import { type ClientFeatureFactory, startClientWithFeatures } from './clientFeat
 import { createIntellijExtensionsClientFeature } from './intellijExtensionsClientFeature';
 import { notifyServerLaunched, type ServerObservers } from './serverObservers';
 import { routerArgs, routerPath } from './lspRouter';
+import { reportLicensingFailure } from './licensingFailure';
 import { waitForProcessExit } from './processExit';
 import { subscribeBuildOutput } from './buildTask';
 import { isDataSharingChoice, isRegion } from './consentValues';
@@ -568,10 +569,17 @@ async function doStartLspClient(getAcceptedEulaHash: AcceptedEulaHashProvider): 
       updateLspStatusBar();
 
       if (launchedServerAttempt?.licensingFailure) {
-        void vscode.window.showErrorMessage(
-          `${extensionDisplayName()} could not start the language server over a licensing problem: the bundled build may have expired, or the license does not cover it. Update the extension or check the license, then try again.`,
-          { modal: true },
-        );
+        void reportLicensingFailure({
+          displayName: extensionDisplayName(),
+          extensionId: getContext().extension.id,
+          showErrorMessage: (message, options, ...actions) =>
+            vscode.window.showErrorMessage(message, options, ...actions),
+          executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+        }).catch((error: unknown) => {
+          logInfo(
+            `Failed to offer the extension update: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
         return;
       }
       // The server answered, so its own reason is the accurate one: report it instead of the exit
