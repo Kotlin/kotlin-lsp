@@ -10,6 +10,7 @@ import com.intellij.openapi.vfs.findPsiFile
 import com.intellij.psi.PsiDirectoryContainer
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.ReferenceRange
 import com.intellij.psi.util.PsiUtilCore
 import com.intellij.refactoring.modplan.ModPlanCommandAction
@@ -163,7 +164,24 @@ abstract class LSRenameProviderBase(
         val range = renameRangeAt(psiFile, adjustedOffset) ?: injectedLeafRange(psiFile, offset)
             ?: referenceRangeInLeaf(psiFile, leaf, adjustedOffset) ?: leaf.textRange
         if (range == null || range.isEmpty) return@readAction PrepareRenameResult.Default(true)
-        PrepareRenameResult.Labeled(range.toLspRange(document), placeholderFor(range.substring(text.toString())))
+        val placeholder = placeholderFor(range.substring(text.toString()))
+        PrepareRenameResult.Labeled(range.toLspRange(document), renamedNameOrPlaceholder(target, placeholder))
+    }
+
+    /**
+     * The name of the element that the rename renames, as the rename dialog of the IDE shows it, if [placeholder] is the name of
+     * [target]. Else [placeholder]: the text under the caret names [target] in another form, such as a Kotlin access of a Java getter.
+     */
+    private fun renamedNameOrPlaceholder(target: PsiElement, placeholder: String): String {
+        if (!canRenameWithModPlan(target)) return placeholder
+        if ((target as? PsiNamedElement)?.name != placeholder) return placeholder
+        val renamedElement = ModPlanRenameRefactoring.findRenamedElement(target.project, target) as? PsiNamedElement
+        return renamedElement?.name ?: placeholder
+    }
+
+    private fun canRenameWithModPlan(target: PsiElement): Boolean {
+        val request = ModPlanRenameRefactoring.request(target.project, target, "", substitute = true, ModPlanOptionValues.EMPTY)
+        return ModPlanRenameRefactoring.getInstance().isSupported(request)
     }
 
     /**
@@ -171,8 +189,7 @@ abstract class LSRenameProviderBase(
      * falls back to it.
      */
     private fun canRename(target: PsiElement): Boolean {
-        val request = ModPlanRenameRefactoring.request(target.project, target, "", substitute = true, ModPlanOptionValues.EMPTY)
-        return ModPlanRenameRefactoring.getInstance().isSupported(request) || HeadlessRenameProcessor.canRename(target)
+        return canRenameWithModPlan(target) || HeadlessRenameProcessor.canRename(target)
     }
 
     protected open fun placeholderFor(identifierText: String): String = identifierText
