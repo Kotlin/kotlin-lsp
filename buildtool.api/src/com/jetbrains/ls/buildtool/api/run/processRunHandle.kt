@@ -237,9 +237,10 @@ fun jdwpFirst(debugPort: Int?, vmArgs: List<String>): List<String> = listOfNotNu
 /**
  * Reads the output of a program until its end and gives [onText] the text as it arrives. A whole line comes without
  * its line end (`\n` or `\r\n`) and with `lineEnd = true`. When the program writes no more for the moment, the text
- * after the last line end comes with `lineEnd = false`: a prompt reaches the reader before its answer. The reader
- * cannot tell a program that waits from one that ended, so a last text without a line end comes the same way. A `\r`
- * at the end of such a text waits for the next read, because it can be the start of `\r\n`.
+ * after the last line end comes with `lineEnd = false`: a prompt reaches the reader before its answer. So a line that
+ * the program, or a tool that relays it (Gradle), writes in two writes can come in two parts. The reader cannot tell a
+ * program that waits from one that ended, so a last text without a line end comes the same way. A `\r` at the end of
+ * such a text waits for the next read, because it can be the start of `\r\n`.
  */
 fun InputStream.forEachOutputPart(onText: (text: String, lineEnd: Boolean) -> Unit) {
     // The reader blocks at most once per read, so a read gives what the program wrote so far.
@@ -259,7 +260,7 @@ fun InputStream.forEachOutputPart(onText: (text: String, lineEnd: Boolean) -> Un
             start = index + 1
         }
         pending.appendRange(buffer, start, count)
-        if (reader.ready()) continue
+        if (pending.isEmpty() || reader.ready()) continue
         val end = if (pending.endsWith('\r')) pending.length - 1 else pending.length
         if (end == 0) continue
         onText(pending.substring(0, end), false)
