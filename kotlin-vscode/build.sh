@@ -18,6 +18,7 @@ BUNDLE_TYPE="${BUNDLE_TYPE:-}"
 VSCE_VERSION="${VSCE_VERSION:-}"
 DOWNLOAD_VERSION="${DOWNLOAD_VERSION:-}"
 THIN_BUNDLE="${THIN_BUNDLE:-false}"
+PRE_RELEASE="${PRE_RELEASE:-false}"
 PUBLISH_ARTIFACTS="${PUBLISH_ARTIFACTS:-true}"
 DOWNLOAD_BASE_URL="${DOWNLOAD_BASE_URL:-}"
 DEFAULT_BUNDLE_TYPE="kotlin-server"
@@ -29,6 +30,7 @@ for arg in "$@"; do
         --vsce-version=*) VSCE_VERSION="${arg#--vsce-version=}" ;;
         --download-version=*) DOWNLOAD_VERSION="${arg#--download-version=}" ;;
         --thin) THIN_BUNDLE="true" ;;
+        --pre-release) PRE_RELEASE="true" ;;
         --no-publish) PUBLISH_ARTIFACTS="false" ;;
         --download-base-url=*) DOWNLOAD_BASE_URL="${arg#--download-base-url=}" ;;
     esac
@@ -280,6 +282,10 @@ build_extension() {
              --no-git-tag-version)
   if [[ -n "$vsce_target" ]]; then
     vsce_args+=(--target "$vsce_target")
+  fi
+  # The marketplaces read the pre-release flag from the manifest of the .vsix, so the publish step needs no flag.
+  if [[ "$PRE_RELEASE" == "true" ]]; then
+    vsce_args+=(--pre-release)
   fi
 
   "$PACKAGE_DIR/node_modules/.bin/vsce" package "${vsce_args[@]}"
