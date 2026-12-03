@@ -19,6 +19,23 @@ const TOOL_ALIASES: Partial<Record<string, readonly ToolAlias[]>> = {
 };
 
 /**
+ * The tools whose programs run from source, so that the plain JVM has no class files to run: a Java script
+ * (`javashell`). A launch that names one of them keeps it, also in a JVM configuration.
+ */
+const SOURCE_RUN_TOOLS: Partial<Record<string, true>> = { javashell: true };
+
+/**
+ * The tool that a launch asks the server for: the [configured] tool when it runs its programs from source, else the
+ * tool of the configuration type ([typeTool]). A JVM configuration asks for the plain JVM, and the server then builds
+ * the module with its own tool and runs the class files. A Java script has no class files.
+ */
+export function launchTool(typeTool: string | undefined, configured: unknown): string | undefined {
+  return typeof configured === 'string' && SOURCE_RUN_TOOLS[configured] === true
+    ? configured
+    : typeTool;
+}
+
+/**
  * Copies each field the [tool]'s configuration spells in the tool's words into the adapter field. An absent field
  * leaves the adapter field as it is; a field of another kind throws an error that names the field.
  */

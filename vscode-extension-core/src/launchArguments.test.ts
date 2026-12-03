@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { applyToolAliases } from './launchArguments';
+import { applyToolAliases, launchTool } from './launchArguments';
 
 describe('applyToolAliases', () => {
   test('renames each Gradle and Bazel field to the adapter field', () => {
@@ -34,5 +34,16 @@ describe('applyToolAliases', () => {
     const java: Record<string, unknown> = { gradleArgs: 'ignored' };
     applyToolAliases('java', java);
     assert.deepEqual(java, { gradleArgs: 'ignored' });
+  });
+});
+
+describe('launchTool', () => {
+  test('a JVM configuration asks for the plain JVM, also when the lens named a build tool', () => {
+    assert.equal(launchTool('java', 'maven'), 'java');
+    assert.equal(launchTool('java', undefined), 'java');
+  });
+
+  test('a tool that runs its programs from source stays, so the plain JVM does not run a Java script', () => {
+    assert.equal(launchTool('java', 'javashell'), 'javashell');
   });
 });

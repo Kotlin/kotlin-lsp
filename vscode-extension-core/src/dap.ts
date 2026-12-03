@@ -19,7 +19,7 @@ import { parseEnv } from 'node:util';
 import { registerInitializationOptionsContributor } from './lspClient';
 import { getOutputChannel } from './extension';
 import { internalConsoleOptionsFor } from './consoleOptions';
-import { applyToolAliases } from './launchArguments';
+import { applyToolAliases, launchTool } from './launchArguments';
 import { errorMessage } from './buildTaskModel';
 import { createRunOutputTerminalFactory, stackTraceLinkProvider } from './runTerminal';
 import { navigateToTrace } from './stackTrace';
@@ -261,13 +261,14 @@ async function envFileVariables(file: string): Promise<Record<string, string>> {
 }
 
 /**
- * The configuration in the adapter's vocabulary: `tool` from the type, the tool's own fields as `projectPath`,
- * `sourceSet` and `toolArgs` (`applyToolAliases`). A JVM configuration's `classPaths`, `modulePaths`, `moduleName`
- * and `javaExec` pass through as they are: what the configuration spells, the server runs. Throws when a tool field
- * has the wrong kind, naming the field as the user wrote it.
+ * The configuration in the adapter's vocabulary: `tool` from the type, or the tool the lens named when that tool runs
+ * its programs from source (`launchTool`), and the tool's own fields as `projectPath`, `sourceSet` and `toolArgs`
+ * (`applyToolAliases`). A JVM configuration's `classPaths`, `modulePaths`, `moduleName` and `javaExec` pass through
+ * as they are: what the configuration spells, the server runs. Throws when a tool field has the wrong kind, naming
+ * the field as the user wrote it.
  */
 function toLaunchArguments(config: CommonLaunchConfig): CommonLaunchConfig {
-  const tool = TOOL_BY_DEBUG_TYPE[config.type];
+  const tool = launchTool(TOOL_BY_DEBUG_TYPE[config.type], config.tool);
   if (tool !== undefined) {
     config.tool = tool;
     applyToolAliases(tool, config);
