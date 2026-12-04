@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.api.features.impl.kotlin.configuration
 
+import com.intellij.codeInsight.daemon.ProblemHighlightFilter
 import com.intellij.openapi.application.Application
 import com.intellij.openapi.project.Project
 import com.intellij.psi.ElementDescriptionUtil
@@ -115,6 +116,8 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
             inspectionProfilePatcher = kotlinInspectionPatcher,
             intentionBlacklist = kotlinIntentionBlacklist,
             quickFixBlacklist = kotlinQuickFixBlacklist,
+            // A script that gets no diagnostics gets no intentions. Without a script entity, their analysis overflows the stack (LSP-2680)
+            fileFilter = { psiFile -> !psiFile.name.endsWith(".kts") || ProblemHighlightFilter.shouldHighlightFile(psiFile) },
             converter = kotlinIntentionConverter()
         ),
         LSCommonSyntaxErrorDiagnosticProvider(setOf(LSKotlinLanguage)),

@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.flow
 private val LOG = logger<LSCommonIntentionFixesCodeActionProvider>()
 
 /**
+ * @param fileFilter returns `false` for a file that gets no code actions of this provider.
  * @param converter an optional function that adapts ModCommand-based intention actions to LSP
  * (e.g., for specific actions, it may modify it somehow to avoid using unsupported LSP stuff).
  */
@@ -52,6 +53,7 @@ class LSCommonIntentionFixesCodeActionProvider(
     private val intentionBlacklist: Blacklist = Blacklist(),
     private val quickFixBlacklist: Blacklist = Blacklist(),
     private val inspectionProfilePatcher: InspectionProfilePatcher = InspectionProfilePatcher(),
+    private val fileFilter: (PsiFile) -> Boolean = { true },
     private val converter: (ModCommandAction) -> ModCommandAction = {it}
 ) : LSCodeActionProvider {
     private val lsInspectionManager = LSInspectionManager(quickFixBlacklist)
@@ -68,6 +70,7 @@ class LSCommonIntentionFixesCodeActionProvider(
                     val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
                     val document = virtualFile.findDocument() ?: return@readAction emptyList()
                     val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
+                    if (!fileFilter(psiFile)) return@readAction emptyList()
                     val range = params.range.toTextRange(document)
                     val offset = range.startOffset
                     val psiElement = psiFile.findElementAt(offset)
