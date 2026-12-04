@@ -624,6 +624,22 @@ suspend fun executeCommand(command: ModCommandData, client: LspClient): Boolean 
 }
 
 /**
+ * Executes [command] as [executeCommand] does, but returns the edits that are not sent yet instead of sending them, so that the caller
+ * answers its own request with them, as `textDocument/rename` does. The client still gets the questions and the conflicts as requests.
+ *
+ * A [ModCommandData.Composite] still sends the edits before a step that refers to their result ([shouldSendEditsFirst]), such as a
+ * navigation, and the returned edit then holds only the edits after that step.
+ *
+ * @return `null` when the user stopped the command
+ */
+context(_: LSServer, _: LSAnalysisContext)
+suspend fun executeCommandForEdit(command: ModCommandData, client: LspClient): WorkspaceEdit? {
+    val buffer = PendingWorkspaceEdit()
+    if (!executeStep(command, client, buffer)) return null
+    return WorkspaceEdit(documentChanges = buffer.changes.toList())
+}
+
+/**
  * Executes [command] as one step of [executeCommand]. An edit goes to [buffer], and the step does not send it.
  */
 context(_: LSServer, _: LSAnalysisContext)

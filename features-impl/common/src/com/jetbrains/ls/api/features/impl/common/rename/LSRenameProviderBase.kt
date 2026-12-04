@@ -30,7 +30,7 @@ import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.util.offsetByPosition
 import com.jetbrains.ls.api.core.util.toLspRange
-import com.jetbrains.ls.api.core.withWriteAnalysisContextAndFileSettings
+import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.impl.common.processors.doRefactoring
 import com.jetbrains.ls.api.features.impl.common.processors.failRenameIfRefused
 import com.jetbrains.ls.api.features.language.LSLanguage
@@ -38,7 +38,7 @@ import com.jetbrains.ls.api.features.rename.LSRenameProvider
 import com.jetbrains.ls.api.features.textEdits.TextEditsComputer.DiffGranularity
 import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
-import com.jetbrains.ls.kotlinLsp.requests.core.executeCommand
+import com.jetbrains.ls.kotlinLsp.requests.core.executeCommandForEdit
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.implementation.lspClient
 import com.jetbrains.lsp.implementation.throwLspError
@@ -75,8 +75,8 @@ abstract class LSRenameProviderBase(
 
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun rename(params: RenameParams): WorkspaceEdit {
-        if (renamesWithModCommand && server.config.clientSupportsEditOptions && renameWithModCommand(params)) {
-            return WorkspaceEdit(documentChanges = emptyList())
+        if (renamesWithModCommand && server.config.clientSupportsEditOptions) {
+            renameWithModCommand(params)?.let { return it }
         }
         val changes = server.withWriteAnalysisContext {
             val runsAutomaticRenamers = processorRunsAutomaticRenamers || server.config.clientSupportsEditOptions
@@ -91,22 +91,25 @@ abstract class LSRenameProviderBase(
 
     /**
      * Renames the target of [params] with the [ModPlanCommandAction] of [ModPlanRenameRefactoring], as safe delete does. The client
-     * answers the questions of the rename in the forms of `intellij/editOptions`, and confirms the conflicts. The server sends the edits
-     * with `workspace/applyEdit` while the rename request waits, so the response of the request holds no edit. The plan runs in the write
-     * analysis context, as in [LSRenameProcessor]: in the read one, the search finds no usage.
+     * answers the questions of the rename in the forms of `intellij/editOptions`, and confirms the conflicts, while the rename request
+     * waits. The response of the request holds the edits, as the one of [LSRenameProcessor] does: a `workspace/applyEdit` with several
+     * file renames is not reverted by one undo in VS Code (LSP-2672).
+     *
+     * The plan runs in the read analysis context, as the one of safe delete does: it writes only copies of the files. Every file of
+     * that context is read-only, so the plan leaves out the usages by the content of the project, see
+     * [ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES].
      *
      * [rename] calls it only for a client that declares `editOptions`. A client without it, such as idecli, renames with
-     * [LSRenameProcessor]: it gets the edits in the response, and a refusal or a conflict as an error.
+     * [LSRenameProcessor]: a refusal or a conflict is an error there.
      *
-     * @return false if the ModPlan engine does not support the target, or the client cannot show its command, so that
-     * [LSRenameProcessor] renames it
+     * @return the edits of the rename, with no change if the user stopped it; null if the ModPlan engine does not support the target, or
+     * the client cannot show its command, so that [LSRenameProcessor] renames it
      */
     context(server: LSServer, handlerContext: LspHandlerContext)
-    private suspend fun renameWithModCommand(params: RenameParams): Boolean =
-        server.withWriteAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            val command = readAction { renameCommand(params) } ?: return@withWriteAnalysisContextAndFileSettings false
-            executeCommand(command, lspClient)
-            true
+    private suspend fun renameWithModCommand(params: RenameParams): WorkspaceEdit? =
+        server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
+            val command = readAction { renameCommand(params) } ?: return@withAnalysisContextAndFileSettings null
+            executeCommandForEdit(command, lspClient) ?: WorkspaceEdit(documentChanges = emptyList())
         }
 
     /** The command of the rename of [renameWithModCommand], or null if it falls back to [LSRenameProcessor]. */
@@ -123,7 +126,7 @@ abstract class LSRenameProviderBase(
         val startPlace = ModPlanRenameOptions.formatStartPlace(psiFile, TargetElementUtil.adjustOffset(psiFile, document, offset))
         val request = ModPlanRenameRefactoring.request(
             project, target, params.newName, substitute = true,
-            ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY).with(ModPlanRenameOptions.SKIP_READ_ONLY_USAGES, true)
+            ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY).with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true)
                 .with(ModPlanRenameOptions.START_PLACE, startPlace))
         @Suppress("DialogTitleCapitalization")
         val action = ModPlanCommandAction(refactoring, request, target, refactoring.title(), false)
