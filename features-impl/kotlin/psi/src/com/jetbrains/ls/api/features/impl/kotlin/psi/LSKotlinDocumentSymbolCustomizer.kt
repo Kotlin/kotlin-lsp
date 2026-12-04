@@ -2,6 +2,7 @@ package com.jetbrains.ls.api.features.impl.kotlin.psi
 
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
 import com.jetbrains.ls.api.core.features.LSDocumentSymbolCustomizer
 import com.jetbrains.ls.api.core.features.LSDocumentSymbolCustomizerPsiBase
 import com.jetbrains.ls.api.core.features.LSDocumentSymbolOrigin
@@ -13,6 +14,7 @@ import org.jetbrains.kotlin.psi.KtClassInitializer
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstructor
 import org.jetbrains.kotlin.psi.KtDeclarationContainer
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
@@ -21,6 +23,7 @@ import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
+import org.jetbrains.kotlin.psi.KtScript
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 import org.jetbrains.kotlin.psi.KtTypeReference
 
@@ -101,6 +104,13 @@ class LSKotlinDocumentSymbolCustomizer : LSDocumentSymbolCustomizerPsiBase() {
             element is KtObjectDeclaration && element.isObjectLiteral() -> LSDocumentSymbolOrigin.ANONYMOUS
             else -> null
         }
+
+    /**
+     * The roots of a script file are the declarations of its [KtScript], as in the structure view. The file itself holds only the
+     * script node, and that node has no symbol kind.
+     */
+    override fun getRootDeclarations(psiFile: PsiFile): List<PsiElement> =
+        (psiFile as? KtFile)?.script?.declarations ?: super.getRootDeclarations(psiFile)
 
     /**
      * A class lists its members; a file or script its declarations. A function (constructors too), an initializer, a property or an

@@ -7,5 +7,5 @@ import org.jetbrains.kotlin.idea.KotlinFileType
 val LSKotlinLanguage: LSLanguage = LSLanguage(
     lspName = "kotlin",
     fileType = KotlinFileType.INSTANCE,
-    extensions = listOf("kt"),
+    extensions = listOf("kt", "kts"),
 )
