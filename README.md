@@ -37,7 +37,7 @@ For manually downloaded builds from the [release page](https://github.com/Kotlin
 > When you install a newer `jetbrains.kotlin-server`, a dialog will offer to uninstall an older `jetbrains.kotlin` extensions.
 >  <details> 
 >  <summary>Example of the dialog.</summary>
->  <img width="263" height="292" alt="image" src="https://gist.github.com/user-attachments/assets/d909ceef-e1d8-4709-87eb-290eb5334e14" />
+>  <img width="263" height="292" alt="image" src="images/extension-migration-dialog.png" />
 >  </details>
 >
 > Accept it and reload the window — the new extension cannot properly activate while the old `jetbrains.kotlin`
