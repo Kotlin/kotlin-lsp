@@ -54,6 +54,7 @@ jvm_library(
         "@community//platform/lang-impl",
         "//language-server/api.core.util",
         "@community//plugins/kotlin/base/analysis",
+        "@community//plugins/kotlin/base/indices",
     ],
 )
 ### auto-generated section `build language-server.api.features.impl.kotlin.psi` end

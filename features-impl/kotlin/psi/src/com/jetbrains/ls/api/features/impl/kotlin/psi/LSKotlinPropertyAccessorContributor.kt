@@ -81,6 +81,9 @@ internal class LSKotlinPropertyAccessorContributor : ChooseByNameContributorEx2,
         return names
     }
 
+    /** `true` when [name] can be the JVM name of a getter or a setter. Only such a name has items. */
+    fun isAccessorName(name: String): Boolean = JvmAbi.isGetterName(name) || JvmAbi.isSetterName(name)
+
     override fun getQualifiedName(item: NavigationItem): String? = (item as? Accessor)?.qualifiedName
 
     override fun getQualifiedNameSeparator(): String = "."

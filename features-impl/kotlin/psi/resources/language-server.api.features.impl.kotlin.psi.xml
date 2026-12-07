@@ -4,6 +4,7 @@
     <module name="fleet.lsp.protocol"/>
     <module name="intellij.java.psi"/>
     <module name="intellij.kotlin.base.analysis"/>
+    <module name="intellij.kotlin.base.indices"/>
     <module name="intellij.libraries.kotlinc.kotlin.analysis.api.syntax.surface"/>
     <module name="intellij.libraries.kotlinc.kotlin.analysis.api.surface"/>
     <module name="intellij.libraries.kotlinc.kotlin.analysis.api.implementation"/>
