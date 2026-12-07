@@ -3,12 +3,10 @@ package com.jetbrains.ls.api.features.impl.kotlin.rename
 
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.vfs.findPsiDirectory
-import com.intellij.psi.JavaDirectoryService
 import com.intellij.psi.PsiDirectory
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiNameHelper
 import com.intellij.psi.PsiPackage
-import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.refactoring.modplan.ModPlanOptionValues
 import com.intellij.refactoring.modplan.rename.ModPlanRenameRefactoring
 import com.jetbrains.ls.api.core.LSServer
@@ -59,30 +57,18 @@ internal object LSJvmRenameDirectoryProvider : LSRenameDirectoryProvider {
 
     /**
      * The element that the ModPlan rename renames for [directory], or null for the legacy move. It is [directory] for a directory that is
-     * not a package, or for the only directory of its package. It is the package itself if every directory of the package is in the
-     * project, such as a package in `src/main` and `src/test`. Then every directory of the package gets the new name, as on the
-     * "Rename package" answer of the IDE.
+     * not a package, or for the only directory of its package.
      *
-     * The legacy move renames [directory] alone for a package with a directory in a library or with a package prefix. It also gets the
+     * The legacy move renames [directory] alone for a package with several directories, such as `src/main` and `src/test`: with no
+     * question to the user, only the directory that the client renames changes. It also gets a package with a package prefix, and the
      * rename of a package to a name that is not an identifier, such as `a.b`, and gives no edits.
      */
     private fun findRenamedOnModPlan(directory: PsiDirectory, newName: String): PsiElement? {
         val project = directory.project
-        val subject = findPackageOfProjectDirectories(directory) ?: directory
-        val request = ModPlanRenameRefactoring.request(project, subject, newName, substitute = true, ModPlanOptionValues.EMPTY)
+        val request = ModPlanRenameRefactoring.request(project, directory, newName, substitute = true, ModPlanOptionValues.EMPTY)
         if (!ModPlanRenameRefactoring.getInstance().isSupported(request)) return null
-        val renamed = ModPlanRenameRefactoring.findRenamedElement(project, subject) ?: return null
+        val renamed = ModPlanRenameRefactoring.findRenamedElement(project, directory) ?: return null
         if (renamed is PsiPackage && !PsiNameHelper.getInstance(project).isIdentifier(newName)) return null
-        return subject
-    }
-
-    /** The package of [directory] if the package has several directories, all of them in the project, and no package prefix. */
-    private fun findPackageOfProjectDirectories(directory: PsiDirectory): PsiPackage? {
-        val psiPackage = JavaDirectoryService.getInstance().getPackage(directory) ?: return null
-        if (psiPackage.qualifiedName.isEmpty() || psiPackage.occursInPackagePrefixes().isNotEmpty()) return null
-        val directories = psiPackage.directories
-        if (directories.size < 2) return null
-        if (directories.size > psiPackage.getDirectories(GlobalSearchScope.projectScope(directory.project)).size) return null
-        return psiPackage
+        return directory
     }
 }
