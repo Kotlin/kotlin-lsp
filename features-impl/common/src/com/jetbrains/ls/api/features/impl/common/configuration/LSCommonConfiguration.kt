@@ -12,7 +12,6 @@ import com.jetbrains.ls.api.features.impl.common.completion.LSCompletionSettings
 import com.jetbrains.ls.api.features.impl.common.decompiler.LSDecompileCommandDescriptorProvider
 import com.jetbrains.ls.api.features.impl.common.expressionType.LSCommonExpressionTypeProvider
 import com.jetbrains.ls.api.features.impl.common.fileTemplates.LSInterpolateFileTemplateCommandDescriptorProvider
-import com.jetbrains.ls.api.features.impl.common.highwatermark.LSHighWatermarkCommandDescriptorProvider
 import com.jetbrains.ls.api.features.impl.common.inlineDocumentation.LSCommonInlineDocumentationProvider
 import com.jetbrains.ls.api.features.impl.common.location.LSResolveLocationCommandDescriptorProvider
 import com.jetbrains.ls.api.features.impl.common.modcommands.LSApplyFixCommandDescriptorProvider
@@ -36,7 +35,6 @@ val LSCommonConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         LSDecompileCommandDescriptorProvider,
         LSApplyFixCommandDescriptorProvider,
         LSInterpolateFileTemplateCommandDescriptorProvider,
-        LSHighWatermarkCommandDescriptorProvider,
         LSIndexCompactionCommandDescriptorProvider,
         LSResolveLocationCommandDescriptorProvider,
         LSStackTraceCommandDescriptorProvider,
