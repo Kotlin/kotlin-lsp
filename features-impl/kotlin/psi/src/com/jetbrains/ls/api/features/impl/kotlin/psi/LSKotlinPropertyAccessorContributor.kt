@@ -24,10 +24,10 @@ import org.jetbrains.kotlin.psi.psiUtil.containingClassOrObject
 import org.jetbrains.kotlin.util.capitalizeDecapitalize.decapitalizeAsciiOnly
 
 /**
- * Finds a Kotlin property by its JVM accessor name in a Copy Reference query, e.g. `pkg.Cls#getUseSplash` for `var useSplash`.
- * Kotlin hides its light accessors from goto, so no other contributor gives these names.
+ * Finds a Kotlin property by its JVM accessor name, e.g. `getUseSplash` or `pkg.Cls#getUseSplash` for `var useSplash`.
+ * Java code calls the property by this name. Kotlin hides its light accessors from goto, so no other contributor gives these names.
  *
- * Only a query with `#` whose name part is a getter or a setter name gets names, see [JvmAbi.isGetterName] and [JvmAbi.isSetterName].
+ * Only a query whose name part is a getter or a setter name gets names, see [isAccessorName].
  * The names follow [JvmAbi.getterName] and [JvmAbi.setterName]: an `isX` getter is the property name, so
  * [KotlinGotoPropertySymbolContributor] finds it. `@JvmName`, `@JvmField`, `const` and private properties are not special.
  * The items are [Accessor]s, so the qualified name and the symbol name have the accessor, e.g. `pkg.Cls.getUseSplash`.
@@ -37,7 +37,6 @@ internal class LSKotlinPropertyAccessorContributor : ChooseByNameContributorEx2,
 
     override fun processNames(processor: Processor<in String>, parameters: FindSymbolParameters) {
         val name = parameters.localPatternName
-        if ('#' !in parameters.completePattern) return
         val accessorName: (String) -> String = when {
             JvmAbi.isSetterName(name) -> JvmAbi::setterName
             JvmAbi.isGetterName(name) -> JvmAbi::getterName
