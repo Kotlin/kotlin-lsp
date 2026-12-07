@@ -768,7 +768,7 @@
                   "description": "Project workspace root or build file and the build tool to use to import the project.",
                   "body": {
                     "type": "${1|gradle,maven,bazel,jps,gomodules,gomodules-recursive-scan,json|}",
-                    "path": "file:///${2:path/to/project}"
+                    "path": "${2:path/to/project}"
                   }
                 }
               ],
@@ -788,7 +788,7 @@
                 },
                 "path": {
                   "type": "string",
-                  "markdownDescription": "URI of the project workspace root or build file. For example: `file:///proj-dir/pom.xml`."
+                  "markdownDescription": "Path or URI of the project workspace root or build file. A relative path resolves against the workspace root. For example: `proj-dir/pom.xml` or `file:///proj-dir/pom.xml`."
                 },
                 "downloadAdditionalArtifacts": {
                   "type": "boolean",
