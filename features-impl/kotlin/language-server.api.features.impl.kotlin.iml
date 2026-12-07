@@ -51,7 +51,7 @@
     <orderEntry type="module" module-name="language-server.api.features" />
     <orderEntry type="module" module-name="intellij.kotlin.base.codeInsight" />
     <orderEntry type="module" module-name="intellij.kotlin.codeInsight.api" />
-    <orderEntry type="module" module-name="intellij.kotlin.codeInsight.fixes" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.kotlin.codeInsight.fixes" />
     <orderEntry type="module" module-name="intellij.platform.indexing" />
     <orderEntry type="module" module-name="intellij.kotlin.base.indices" />
     <orderEntry type="module" module-name="intellij.kotlin.base.projectStructure" />

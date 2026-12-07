@@ -35,13 +35,14 @@ import com.jetbrains.ls.api.features.impl.common.implementation.LSCommonImplemen
 import com.jetbrains.ls.api.features.impl.common.inspectCode.LSCommonBatchInspectionProvider
 import com.jetbrains.ls.api.features.impl.common.references.LSCommonReferencesProvider
 import com.jetbrains.ls.api.features.impl.common.relatedTests.LSCommonRelatedTestsProvider
-import com.jetbrains.ls.api.features.impl.common.surroundWith.LSSurroundWithCodeActionProvider
 import com.jetbrains.ls.api.features.impl.common.safeDelete.LSCommonSafeDeleteProvider
+import com.jetbrains.ls.api.features.impl.common.surroundWith.LSSurroundWithCodeActionProvider
 import com.jetbrains.ls.api.features.impl.common.typeDefinition.LSCommonTypeDefinitionProvider
 import com.jetbrains.ls.api.features.impl.javaBase.LSJavaPackageDefinitionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.apiImpl.KotlinFirCacheImpl
 import com.jetbrains.ls.api.features.impl.kotlin.callHierarchy.LSKotlinCallHierarchyProvider
 import com.jetbrains.ls.api.features.impl.kotlin.callHierarchy.LSKotlinCallHierarchyRenderer
+import com.jetbrains.ls.api.features.impl.kotlin.codeActions.LSKotlinAddMissingImportsCodeActionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.codeActions.LSKotlinOrganizeImportsCodeActionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.completion.LSKotlinCompletionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.definitions.LSKotlinPackageDefinitionProvider
@@ -78,6 +79,7 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         WorkspaceComponentEntry { KotlinWorkspaceComponent },
         KotlinFirCacheEntry { KotlinFirCacheImpl.new() },
         LSKotlinOrganizeImportsCodeActionProvider,
+        LSKotlinAddMissingImportsCodeActionProvider,
         LSKotlinCompletionProvider,
         LSCommonDefinitionProvider(setOf(LSKotlinLanguage), TargetKind.ALL),
         LSJavaPackageDefinitionProvider(setOf(LSKotlinLanguage), setOf(TargetKind.REFERENCE)),

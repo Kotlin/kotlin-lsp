@@ -41,7 +41,6 @@ jvm_library(
     runtime_deps = [
         # do not sort,
         "@community//plugins/kotlin/completion/impl-k2:kotlin-completion-impl",
-        "@community//plugins/kotlin/code-insight/fixes-k2:kotlin-codeInsight-fixes",
         "@community//plugins/kotlin/formatter/minimal",
         "@community//plugins/kotlin/base/analysis-api/analysis-api-utils:kotlin-base-analysis-utils",
         "@community//plugins/kotlin/base/fir/code-insight:kotlin-codeInsight-base",
@@ -70,6 +69,7 @@ jvm_library(
         "//language-server/community/api.features",
         "@community//plugins/kotlin/base/code-insight",
         "@community//plugins/kotlin/code-insight/api",
+        "@community//plugins/kotlin/code-insight/fixes-k2:kotlin-codeInsight-fixes",
         "@community//platform/indexing-api:indexing",
         "@community//plugins/kotlin/base/indices",
         "@community//plugins/kotlin/base/project-structure",
