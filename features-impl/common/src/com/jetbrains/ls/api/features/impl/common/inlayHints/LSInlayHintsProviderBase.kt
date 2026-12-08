@@ -89,6 +89,13 @@ abstract class LSInlayHintsProviderBase(
         return LSCommonInlayTreeSinkImpl(inlayOptions)
     }
 
+    /**
+     * The hints that no provider of [createProviders] gives. They follow the hints of the providers. A hint without
+     * [InlayHint.data] needs no resolve.
+     */
+    context(server: LSServer, handlerContext: LspHandlerContext)
+    protected open suspend fun getAdditionalInlayHints(params: InlayHintParams, options: InlayOptions): List<InlayHint> = emptyList()
+
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getInlayHints(params: InlayHintParams): Flow<InlayHint> = flow {
         val result = mutableListOf<InlayHint>()
@@ -115,6 +122,7 @@ abstract class LSInlayHintsProviderBase(
                 }
             }
         }
+        result += getAdditionalInlayHints(params, options)
         result.forEach { emit(it) }
     }
 
