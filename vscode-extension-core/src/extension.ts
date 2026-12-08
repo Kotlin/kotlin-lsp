@@ -55,6 +55,7 @@ export {
   withLspClientStartPending,
 } from './lspClient';
 export { removeDownloadedServerBundle, serverBundleStoragePath } from './serverBundleDownload';
+export { onDidPullDocumentData } from './middleware';
 export {
   type WorkspaceImportPhase,
   type WorkspaceImportState,

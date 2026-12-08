@@ -9,6 +9,15 @@ import {
 
 const NAVIGATE_COMMAND = 'jetbrains.navigateToLocation';
 
+const didPullDocumentData = new vscode.EventEmitter<vscode.Uri>();
+
+/**
+ * Fires with the URI of a document when VS Code asks the server for its code lenses or its diagnostics. The server
+ * asks the client to refresh both after each update of its indexes. So a feature that draws data of the server itself
+ * asks again on this event.
+ */
+export const onDidPullDocumentData: vscode.Event<vscode.Uri> = didPullDocumentData.event;
+
 export const middleware: Middleware = {
   window: {
     showDocument: async (params, token, next) => {
@@ -80,5 +89,15 @@ export const middleware: Middleware = {
       }
     }
     return hover;
+  },
+
+  provideCodeLenses: (document, token, next) => {
+    didPullDocumentData.fire(document.uri);
+    return next(document, token);
+  },
+
+  provideDiagnostics: (document, previousResultId, token, next) => {
+    didPullDocumentData.fire(document instanceof vscode.Uri ? document : document.uri);
+    return next(document, previousResultId, token);
   },
 };
