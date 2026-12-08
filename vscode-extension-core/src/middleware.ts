@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
-import { Middleware } from 'vscode-languageclient/node';
+import { type Middleware } from 'vscode-languageclient/node';
 import { applyServerEdit } from './fileTemplates';
 import {
   copiedExternalHttpUrl,
   isJbaSignInUrl,
   recordJbaSignInPageCopied,
 } from './showDocumentResult';
+import { handleWorkspaceConfiguration } from './workspaceConfigurationMiddleware';
 
 const NAVIGATE_COMMAND = 'jetbrains.navigateToLocation';
 
@@ -40,6 +41,7 @@ export const middleware: Middleware = {
   },
 
   workspace: {
+    configuration: handleWorkspaceConfiguration,
     handleApplyEdit: applyServerEdit,
   },
 

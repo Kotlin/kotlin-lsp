@@ -54,6 +54,10 @@ export {
   subscribeToClientEvent,
   withLspClientStartPending,
 } from './lspClient';
+export {
+  registerWorkspaceConfigurationHandler,
+  type WorkspaceConfigurationSectionHandler,
+} from './workspaceConfigurationMiddleware';
 export { removeDownloadedServerBundle, serverBundleStoragePath } from './serverBundleDownload';
 export { onDidPullDocumentData } from './middleware';
 export {
