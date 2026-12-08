@@ -8,6 +8,9 @@ export const JvmTestCommands = {
 } as const satisfies TestDiscoveryCommands;
 
 export const RESOLVE_TEST_LAUNCH_COMMAND = 'intellij.jvm.resolveTestLaunch';
+export const RUN_TESTS_COMMAND = 'intellij.jvm.runTests';
+export const TEST_RUN_OUTPUT_NOTIFICATION = 'intellij/testRunOutput';
+export const TEST_RUN_DEBUGGER_NOTIFICATION = 'intellij/testRunDebugger';
 export const LOAD_TEST_COVERAGE_COMMAND = 'intellij.jvm.loadTestCoverage';
 export const JVM_LANGUAGE_IDS: ReadonlySet<string> = new Set(['java', 'kotlin']);
 export const jvmSuiteLocation = (binaryClassName: string): string =>
@@ -25,9 +28,13 @@ export interface JvmTestLaunchRequest {
   profile: JvmTestProfile;
 }
 
-/** Mirrors the server's `TestLaunch`: one process to start. */
+/**
+ * Mirrors the server's `TestLaunch`: one process to start. A launch with `tests` runs them with the build tool of the
+ * module, through the `intellij.jvm.runTests` command and not through a debug adapter launch. It has no `mainClass`
+ * and no runner class path.
+ */
 export interface JvmTestLaunch {
-  mainClass: string;
+  mainClass?: string | null;
   args: string[];
   runtimeClasspath: string[];
   runtimeModulePath?: string[];
@@ -39,6 +46,46 @@ export interface JvmTestLaunch {
    * deletes it when the run finishes.
    */
   coverageData?: string | null;
+  /** The tests that the build tool runs, in the words of the tool. The client only gives them back. */
+  tests?: string[];
+}
+
+/** Mirrors the server's `TestRunRequest`: the `tests` of a `JvmTestLaunch`, which the server runs with the build tool. */
+export interface JvmTestRunRequest {
+  /** The id that the notifications of this run carry, so the client tells the runs apart. */
+  runId: string;
+  /** The URI of a file of the module. The server finds the build tool from it. */
+  file: string;
+  tests: string[];
+  /** The test JVM then waits for a debugger, see `JvmTestRunDebugger`. */
+  debug?: boolean;
+  vmArgs?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+}
+
+/** Mirrors the server's `TestRunResponse`. */
+export interface JvmTestRunResponse {
+  exitCode: number;
+}
+
+/**
+ * Mirrors the server's `TestRunOutputParams`: a chunk of the output of a run. It holds `##teamcity` lines with their
+ * line end, and the plain output of the build tool and of the tests.
+ */
+export interface JvmTestRunOutput {
+  runId: string;
+  text: string;
+}
+
+/**
+ * Mirrors the server's `TestRunDebuggerParams`: the test JVM of a debug run listens for a debugger and waits for it.
+ * The server sends it once.
+ */
+export interface JvmTestRunDebugger {
+  runId: string;
+  host: string;
+  port: number;
 }
 
 /** Mirrors the server's `TestCoverageRequest`. */

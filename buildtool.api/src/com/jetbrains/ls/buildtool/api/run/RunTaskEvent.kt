@@ -33,6 +33,9 @@ sealed interface RunTaskEvent {
      */
     data class ProcessStarted(val pid: Long) : RunTaskEvent
 
+    /** A step of the tests of a [RunTask.Test]. A tool sends it only when it reports the tests itself. */
+    data class Test(val event: TestEvent) : RunTaskEvent
+
     /** Step [index] of a launch of several steps starts; see `List<RunStep>.run`. */
     data class StepStarted(val index: Int, val request: RunRequest) : RunTaskEvent
 

@@ -50,7 +50,10 @@ sealed interface RunTask {
      */
     data class Run(override val unit: BuildUnit, val entry: String) : RunTask
 
-    /** Runs [tests]: opaque ids such as a JUnit FQN, a pytest nodeid or a `go test -run` pattern. */
+    /**
+     * Runs [tests]: opaque ids such as a JUnit FQN, a pytest nodeid or a `go test -run` pattern. A tool that knows
+     * the progress of the tests reports it with [RunTaskEvent.Test].
+     */
     data class Test(override val unit: BuildUnit, val tests: List<String>) : RunTask
 }
 

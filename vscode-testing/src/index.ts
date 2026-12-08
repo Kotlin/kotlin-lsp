@@ -6,7 +6,7 @@ export {
 } from './debugAdapterRunner';
 export { lspDiscovery, type LspDiscoveryOptions } from './lspDiscovery';
 export { testingModule } from './module';
-export type { StackFrameParser } from './teamCityReader';
+export { type StackFrameParser, TeamCityReader } from './teamCityReader';
 export type { CoverageCount, TestCoverageDetail, TestFileCoverage } from './testCoverage';
 export type { TestFailure, TestFrame } from './testFailure';
 export type {

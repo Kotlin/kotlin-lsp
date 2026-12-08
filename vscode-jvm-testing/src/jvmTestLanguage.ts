@@ -1,22 +1,33 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+import { randomUUID } from 'node:crypto';
 import type { CancellationToken, Uri } from 'vscode';
 import {
   getLspClient,
   sendLspCommand,
   serverResolvesStackTraces,
 } from '@jetbrains/vscode-extension-core';
+import { errorMessage } from '@jetbrains/vscode-extension-core/build';
 import {
   debugAdapterRunner,
+  type DebugAdapterRunnerOptions,
   lspDiscovery,
   type StackFrameParser,
+  TeamCityReader,
   type TestFrame,
   type TestLanguage,
   type TestLaunchConfig,
   type TestProfile,
   type TestRunGroup,
+  type TestRunInput,
   type TestRunner,
 } from '@jetbrains/vscode-testing';
-import { JvmTestBuilds } from './jvmTestBuild';
+import {
+  attachDebugger,
+  type JvmTestDebuggerAttach,
+  type JvmTestRunSink,
+  runTestsOnServer,
+} from './jvmBuildToolRun';
+import { JvmTestBuilds, type ServerBuild } from './jvmTestBuild';
 import { JvmTestCoverages } from './jvmTestCoverage';
 import {
   type JvmTestConfig,
@@ -35,6 +46,8 @@ import {
   type JvmTestLaunch,
   type JvmTestLaunchRequest,
   type JvmTestProfile,
+  type JvmTestRunRequest,
+  type JvmTestRunResponse,
   LOAD_TEST_COVERAGE_COMMAND,
   RESOLVE_TEST_LAUNCH_COMMAND,
 } from './jvmTestProtocol';
@@ -73,6 +86,12 @@ export interface JvmTestLaunchConfig extends TestLaunchConfig {
 export interface JvmTestLaunchServer {
   launches(request: JvmTestLaunchRequest): Promise<JvmTestLaunch[]>;
   coverage(request: JvmTestCoverageRequest): Promise<JvmFileCoverage[]>;
+  /** Runs the tests of a build tool launch. [sink] gets the output of the run, and [token] cancels the run. */
+  runTests(
+    request: JvmTestRunRequest,
+    sink: JvmTestRunSink,
+    token: CancellationToken,
+  ): Promise<JvmTestRunResponse>;
 }
 
 const lspLaunchServer: JvmTestLaunchServer = {
@@ -80,12 +99,17 @@ const lspLaunchServer: JvmTestLaunchServer = {
     sendLspCommand<JvmTestLaunch[]>(runningClient(), RESOLVE_TEST_LAUNCH_COMMAND, [request]),
   coverage: (request) =>
     sendLspCommand<JvmFileCoverage[]>(runningClient(), LOAD_TEST_COVERAGE_COMMAND, [request]),
+  runTests: (request, sink, token) => runTestsOnServer(runningClient(), request, sink, token),
 };
 
 export interface JvmTestLanguageOptions {
   readonly server?: JvmTestLaunchServer;
   readonly settings?: JvmTestSettingsReader;
   readonly prompt?: JvmTestConfigPrompt;
+  /** Overridden in tests, where there is no server to build, no debug adapter and no debug session. */
+  readonly build?: ServerBuild;
+  readonly spawn?: DebugAdapterRunnerOptions<JvmTestLaunchConfig>['spawn'];
+  readonly attach?: JvmTestDebuggerAttach;
 }
 
 export class JvmTestLanguage implements TestLanguage<JvmTestProfile> {
@@ -104,36 +128,55 @@ export class JvmTestLanguage implements TestLanguage<JvmTestProfile> {
   private readonly server: JvmTestLaunchServer;
   private readonly settings: JvmTestSettingsReader;
   private readonly prompt: JvmTestConfigPrompt;
+  private readonly build: ServerBuild | undefined;
+  private readonly spawn: DebugAdapterRunnerOptions<JvmTestLaunchConfig>['spawn'];
+  private readonly attach: JvmTestDebuggerAttach;
 
   constructor(options: JvmTestLanguageOptions = {}) {
     this.server = options.server ?? lspLaunchServer;
     this.settings = options.settings ?? workspaceTestSettings;
     this.prompt = options.prompt ?? windowPrompt;
+    this.build = options.build;
+    this.spawn = options.spawn;
+    this.attach = options.attach ?? attachDebugger;
   }
 
   startRun(profile: JvmTestProfile): TestRunner {
-    const builds = new JvmTestBuilds();
+    const builds = new JvmTestBuilds({ build: this.build });
     const configs = this.runConfigs();
     const coverages =
       profile === 'coverage'
         ? new JvmTestCoverages({ load: (request) => this.server.coverage(request) })
         : undefined;
-    const runner = debugAdapterRunner({
-      mode: PROFILE_MODES[profile],
-      launches: async (input) => {
+    const mode = PROFILE_MODES[profile];
+    const runner: TestRunner = {
+      run: async (input) => {
         const config = await configs.configFor(input.group.uri, input.token);
-        if (input.token.isCancellationRequested) return [];
-        const launches = await this.serverLaunches(input.group, config, profile);
-        coverages?.launched(input.group, launches);
-        const moduleFile = launches.find((launch) => launch.file)?.file ?? undefined;
-        const built = await builds.ensureBuilt(input, { moduleFile });
-        if (built === 'failed') {
-          throw new Error('Compilation failed. See the build output in Test Results.');
+        if (input.token.isCancellationRequested) return;
+        const all = await this.serverLaunches(input.group, config, profile);
+        coverages?.launched(input.group, all);
+        // The build tool builds the module itself, so its launches need no build first.
+        for (const launch of all.filter(runsWithBuildTool)) {
+          await this.runWithBuildTool(launch, input, config, mode);
+          if (input.token.isCancellationRequested) return;
         }
-        return launches.map((launch) => configOf(launch, input.group, config));
+        const launches = all.filter((launch) => !runsWithBuildTool(launch));
+        if (launches.length === 0 && all.length > 0) return;
+        return debugAdapterRunner({
+          mode,
+          launches: async () => {
+            const moduleFile = launches.find((launch) => launch.file)?.file ?? undefined;
+            const built = await builds.ensureBuilt(input, { moduleFile });
+            if (built === 'failed') {
+              throw new Error('Compilation failed. See the build output in Test Results.');
+            }
+            return launches.map((launch) => configOf(launch, input.group, config));
+          },
+          stackFrames: this.stackFrames,
+          spawn: this.spawn,
+        }).run(input);
       },
-      stackFrames: this.stackFrames,
-    });
+    };
     if (!coverages) return runner;
     return {
       run: async (input) => {
@@ -150,8 +193,60 @@ export class JvmTestLanguage implements TestLanguage<JvmTestProfile> {
     token: CancellationToken,
   ): Promise<JvmTestLaunchConfig[]> {
     const config = await this.runConfigs().configFor(group.uri, token);
-    return (await this.serverLaunches(group, config, 'run')).map((launch) =>
-      configOf(launch, group, config),
+    return (await this.serverLaunches(group, config, 'run'))
+      .filter((launch) => !runsWithBuildTool(launch))
+      .map((launch) => configOf(launch, group, config));
+  }
+
+  /** Runs [launch] with the build tool of the module, on the server. The test output comes as in a framework run. */
+  private async runWithBuildTool(
+    launch: JvmTestLaunch,
+    input: TestRunInput,
+    config: JvmTestConfig | undefined,
+    mode: 'run' | 'debug',
+  ): Promise<void> {
+    const { group, report, token } = input;
+    const vmArgs = vmArgsOf(launch, config);
+    const reader = new TeamCityReader(report, this.stackFrames);
+    let exitCode: number | undefined;
+    try {
+      ({ exitCode } = await this.server.runTests(
+        {
+          runId: randomUUID(),
+          file: launch.file ?? group.uri.toString(),
+          tests: launch.tests ?? [],
+          ...(mode === 'debug' ? { debug: true } : {}),
+          ...(vmArgs.length > 0 ? { vmArgs } : {}),
+          ...(config && Object.keys(config.env).length > 0 ? { env: config.env } : {}),
+          ...(config?.workingDirectory ? { cwd: config.workingDirectory } : {}),
+        },
+        {
+          output: reader.feed,
+          debugger: (host, port) => this.attachTo(input, host, port),
+        },
+        token,
+      ));
+    } catch (e) {
+      // The server fails a cancelled request.
+      if (!token.isCancellationRequested) throw e;
+    } finally {
+      reader.flush();
+    }
+    if (token.isCancellationRequested) return;
+    report.processExited(exitCode);
+  }
+
+  private attachTo(input: TestRunInput, host: string, port: number): void {
+    // The test JVM waits for the debugger, so only the end of the run frees it.
+    const failed = (reason: string): void =>
+      input.report.output({
+        text: `The debugger did not attach to the tests${reason}. Stop the run to end them.\n`,
+      });
+    void this.attach(input, host, port).then(
+      (started) => {
+        if (!started) failed('');
+      },
+      (e) => failed(`: ${errorMessage(e)}`),
     );
   }
 
@@ -210,11 +305,8 @@ function configOf(
   group: TestRunGroup,
   config: JvmTestConfig | undefined,
 ): JvmTestLaunchConfig {
-  const vmArgs = [
-    ...(config?.encoding ? [`-Dfile.encoding=${config.encoding}`] : []),
-    ...(config?.vmArgs ?? []),
-    ...(launch.vmArgs ?? []),
-  ];
+  if (!launch.mainClass) throw new Error('The server sent a test launch without a main class.');
+  const vmArgs = vmArgsOf(launch, config);
   return {
     type: 'intellij_debugger',
     request: 'launch',
@@ -236,6 +328,15 @@ function configOf(
     ...(config?.postDebugTask ? { postDebugTask: config.postDebugTask } : {}),
   };
 }
+
+const runsWithBuildTool = (launch: JvmTestLaunch): boolean => (launch.tests?.length ?? 0) > 0;
+
+/** The VM options of [launch]. The `encoding` of the test configuration is the first, and those of the server are the last. */
+const vmArgsOf = (launch: JvmTestLaunch, config: JvmTestConfig | undefined): string[] => [
+  ...(config?.encoding ? [`-Dfile.encoding=${config.encoding}`] : []),
+  ...(config?.vmArgs ?? []),
+  ...(launch.vmArgs ?? []),
+];
 
 /** The tokens of the runtime of the module, such as `$Auto`. The server always adds that runtime. */
 const MODULE_RUNTIME_TOKENS: ReadonlySet<string> = new Set(['$Auto', '$Runtime', '$Test']);
