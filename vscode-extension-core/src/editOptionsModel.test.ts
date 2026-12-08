@@ -145,8 +145,41 @@ test('escapes the text of the server and keeps the HTML of a description', () =>
 
   assert.match(html, /<h2>&lt;b&gt;Title&lt;\/b&gt;<\/h2>/);
   assert.match(html, /A &quot;label&quot;/);
-  assert.match(html, /<div class="description">Use <code>this<\/code><\/div>/);
+  assert.match(
+    html,
+    /<span class="help" tabindex="0" aria-describedby="(c\d+)">\?<div class="help-popup" id="\1" role="tooltip">Use <code>this<\/code><\/div><\/span><\/div>/,
+  );
   assert.match(html, /script-src 'nonce-n0'/);
+});
+
+test('shows the description of a radio button behind a help sign and the one of a table under it', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'radioButton',
+          bindId: 'typeComparison',
+          key: 'INSTANCEOF',
+          label: 'instanceof',
+          description: '<table><tr><td>yes</td></tr></table>',
+        },
+        {
+          kind: 'table',
+          label: 'Names',
+          columns: [{ bindId: 'names', name: '' }],
+          description: 'One per row',
+        },
+      ],
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /<label for="c0">instanceof<\/label><span class="help" tabindex="0" aria-describedby="c1">\?<div class="help-popup" id="c1" role="tooltip"><table><tr><td>yes<\/td><\/tr><\/table><\/div><\/span><\/div>/,
+  );
+  assert.match(html, /<div class="description">One per row<\/div>/);
+  assert.doesNotMatch(html, /<div class="description"><table>/);
 });
 
 test('renders a row of inputs for each element of a string list', () => {

@@ -325,8 +325,7 @@ class FormRenderer {
     const ariaLabel = name === undefined ? '' : ` aria-label="${escapeHtml(name)}"`;
     const lines = [
       `<div class="row"><input type="checkbox" id="${id}"${this.bind(component.bindId, 'checkbox')}${checked}${ariaLabel}>` +
-        `${label}</div>`,
-      this.description(component.description),
+        `${label}${this.help(component.description)}</div>`,
       this.error(component.bindId),
     ];
     const children = component.children ?? [];
@@ -346,8 +345,8 @@ class FormRenderer {
     this.radioErrors.add(component.bindId);
     const lines = [
       `<div class="row"><input type="radio" id="${id}" name="${escapeHtml(component.bindId)}" value="${escapeHtml(component.key)}"` +
-        `${this.bind(component.bindId, 'radioButton')}${checked}><label for="${id}">${escapeHtml(component.label)}</label></div>`,
-      this.description(component.description),
+        `${this.bind(component.bindId, 'radioButton')}${checked}><label for="${id}">${escapeHtml(component.label)}</label>` +
+        `${this.help(component.description)}</div>`,
       firstOfGroup ? this.error(component.bindId) : '',
     ];
     const children = component.children ?? [];
@@ -461,8 +460,7 @@ class FormRenderer {
     const label = prefix.trim() !== '' ? `<label for="${id}">${escapeHtml(prefix)}</label>` : '';
     const after = suffix.trim() !== '' ? `<span>${escapeHtml(suffix)}</span>` : '';
     return [
-      `<div class="row">${label}${control}${after}</div>`,
-      this.description(description),
+      `<div class="row">${label}${control}${after}${this.help(description)}</div>`,
       this.error(bindId),
     ]
       .filter((line) => line !== '')
@@ -485,6 +483,21 @@ class FormRenderer {
 
   private description(description?: string | null): string {
     return description ? `<div class="description">${description}</div>` : '';
+  }
+
+  /**
+   * Renders the description of a checkbox, a radio button, a string or a number as a "?" sign at the end of its row, as
+   * the context help of `UiDslOptPaneRenderer` in the IDE. The description shows on hover and on focus, so the keyboard
+   * reaches it too. It opens under the start of the row and is not wider than the form, so a wide table wraps its text. For example, the table of the type comparison of the equals() and hashCode() form opens only on
+   * the "?" sign beside "instanceof expression".
+   */
+  private help(description?: string | null): string {
+    if (!description) return '';
+    const id = this.id();
+    return (
+      `<span class="help" tabindex="0" aria-describedby="${id}">?` +
+      `<div class="help-popup" id="${id}" role="tooltip">${description}</div></span>`
+    );
   }
 
   private error(bindId: string): string {
@@ -539,7 +552,7 @@ function groupByName<T extends { element: SelectorElement }>(
 const FORM_STYLE = `
 body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 0 20px 20px; }
 h2 { font-weight: 600; }
-.row { display: flex; align-items: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+.row { position: relative; display: flex; align-items: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
 .stack { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .children { margin-left: 24px; }
 .disabled { opacity: 0.5; }
@@ -561,7 +574,21 @@ select.selector:focus option:checked { background: var(--vscode-list-activeSelec
 .invalid { border-color: var(--vscode-inputValidation-errorBorder); }
 .error { color: var(--vscode-errorForeground); margin: 2px 0 6px; }
 .description { color: var(--vscode-descriptionForeground); margin: 2px 0 6px; max-width: 600px; }
-.description code { font-family: var(--vscode-editor-font-family); }
+.description code, .help-popup code { font-family: var(--vscode-editor-font-family); }
+.help {
+  display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px;
+  border: 1px solid var(--vscode-descriptionForeground); border-radius: 50%; color: var(--vscode-descriptionForeground);
+  font-size: 10px; cursor: help;
+}
+.help:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.help-popup {
+  display: none; position: absolute; left: 0; top: 100%; z-index: 10; width: max-content; max-width: min(600px, calc(100vw - 80px));
+  padding: 6px 8px; background: var(--vscode-editorHoverWidget-background); color: var(--vscode-editorHoverWidget-foreground);
+  border: 1px solid var(--vscode-editorHoverWidget-border); font-size: var(--vscode-font-size); cursor: auto;
+}
+.help:hover .help-popup, .help:focus .help-popup { display: block; }
+.help-popup table { border-collapse: collapse; }
+.help-popup th, .help-popup td { padding: 2px 8px; vertical-align: top; }
 .block-label { display: block; margin: 8px 0 4px; }
 fieldset { border: none; padding: 0; margin: 12px 0; }
 legend { font-weight: 600; padding: 0; margin-bottom: 4px; }

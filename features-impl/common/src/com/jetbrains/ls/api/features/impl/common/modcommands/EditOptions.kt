@@ -694,7 +694,8 @@ private class OptionValueWriter(
 }
 
 /**
- * Runs the [StringValidator] of each string control, and puts the first message of each control into [errors].
+ * Runs the [StringValidator] of each string control and the validator of each [OptMultiSelector], and puts the first
+ * message of each control into [errors].
  * A control which a clear checkbox or radio button disables is not validated, because the user cannot edit it.
  */
 private class OptionValidator(
@@ -719,8 +720,21 @@ private class OptionValidator(
             is OptHorizontalStack -> validate(component.children, enabled)
             is OptTabSet -> component.children.forEach { validate(it.children, enabled) }
             is OptCheckboxPanel -> component.children.forEach { validate(it, enabled) }
-            is OptExpandableString, is OptNumber, is OptDropdown, is OptMultiSelector, is OptSeparator, is OptSettingLink, is OptCustom -> {}
+            is OptMultiSelector -> if (enabled) checkSelection(component)
+            is OptExpandableString, is OptNumber, is OptDropdown, is OptSeparator, is OptSettingLink, is OptCustom -> {}
         }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun checkSelection(component: OptMultiSelector) {
+        val validator = component.validator ?: return
+        val selection = controller.getOption(component.bindId) as? List<OptMultiSelector.OptElement> ?: return
+        val message = runCatching {
+            validator.getErrorMessage(selection)
+        }.getOrHandleException {
+            LOG.warn("The validator of ${component.bindId} failed", it)
+        }
+        if (message != null) errors[component.bindId] = message
     }
 
     private fun check(bindId: String, validator: StringValidator?, strings: List<*>?) {
