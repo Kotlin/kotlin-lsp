@@ -8,13 +8,13 @@ sealed interface RunTaskEvent {
     data class SystemOutput(val line: @NlsSafe String) : RunTaskEvent
 
     /**
-     * Output of the program. [line] is one line without its line end. With [lineEnd] `false` it is a text that has no
-     * line end yet, for example a prompt: the next output continues the same line. See [forEachOutputPart].
+     * Output of the program as it arrives, see [forEachOutputText]. The line ends (`\n`, `\r\n`, `\r`) are part of
+     * [text]. One event can hold a part of a line or many lines.
      */
-    data class StdOutput(val line: @NlsSafe String, val lineEnd: Boolean = true) : RunTaskEvent
+    data class StdOutput(val text: @NlsSafe String) : RunTaskEvent
 
-    /** Error output of the program, line by line as [StdOutput]. */
-    data class StdErrOutput(val line: @NlsSafe String, val lineEnd: Boolean = true) : RunTaskEvent
+    /** Error output of the program, as [StdOutput]. */
+    data class StdErrOutput(val text: @NlsSafe String) : RunTaskEvent
 
     /** The program accepts a debugger at [host]:[port]. Sent once, only for a request with `debug = true`. */
     data class DebuggerReady(val host: String, val port: Int) : RunTaskEvent

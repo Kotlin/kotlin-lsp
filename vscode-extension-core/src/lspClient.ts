@@ -147,6 +147,7 @@ let sentInitializationOptions: string | undefined;
 
 interface ImportLogParams {
   type: 1 | 2 | 3;
+  /** Raw text with its own line ends. Append it as is, with no added line end. */
   message: string;
   /** Build-tool display name, e.g. "Maven" / "Gradle" / "Bazel". Set on started and failed events. */
   tool?: string;
@@ -684,7 +685,8 @@ function registerImportLogHandler(client: LanguageClient): void {
   clearBuildError();
   const subscription = client.onNotification(importLogNotification, (p) => {
     const channel = getBuildOutputChannel();
-    channel.appendLine(p.message);
+    // The message carries its own line ends, so it is appended as is.
+    channel.append(p.message);
     if (p.failed) {
       // Terminal failure events reveal the Build output and leave a status item as an entry point.
       void vscode.commands.executeCommand('jetbrains.showBuildLog');

@@ -29,8 +29,13 @@ sealed interface BuildScriptToWatch {
 
 sealed interface ImportEvent {
     data class UnresolvedDependency(val depName: String) : ImportEvent
-    data class StdOutput(val line: @NlsSafe String) : ImportEvent
-    data class ErrorOutput(val line: @NlsSafe String) : ImportEvent
+
+    /** Raw standard output. [text] keeps its line ends (`\n`, `\r\n`, `\r`) and can hold only a part of a line. */
+    data class StdOutput(val text: @NlsSafe String) : ImportEvent
+
+    /** Raw error output. [text] keeps its line ends (`\n`, `\r\n`, `\r`) and can hold only a part of a line. */
+    data class ErrorOutput(val text: @NlsSafe String) : ImportEvent
+
     data class ProgressStatus(val text: String) : ImportEvent
 
     /** The JDK the tool hands to the build of this import; sent once per import, before its models. */

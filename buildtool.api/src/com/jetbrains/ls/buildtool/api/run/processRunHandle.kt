@@ -30,9 +30,9 @@ private val LOG = fileLogger()
 
 /**
  * The run of one [ProcessBuilder] as a [Resource]: the process starts when the resource is used, its stdout and
- * stderr arrive by line, then [RunTaskEvent.Finished] with the exit code. A process that does not start gives one
- * [RunTaskEvent.Failed]. [input] feeds the stdin; a closed channel closes the stdin. The end of the `use` body is
- * a soft stop (SIGTERM); a cancellation of the scope kills the process and its descendants.
+ * stderr arrive as text (see [forEachOutputText]), then [RunTaskEvent.Finished] with the exit code. A process that
+ * does not start gives one [RunTaskEvent.Failed]. [input] feeds the stdin; a closed channel closes the stdin. The end
+ * of the `use` body is a soft stop (SIGTERM); a cancellation of the scope kills the process and its descendants.
  *
  * With [reportProcessStarted], the handle sends [RunTaskEvent.ProcessStarted] once the process started. Opt in only
  * when the process is the program itself, not a launcher that starts the program.
@@ -116,7 +116,7 @@ private fun runHandleOf(
 }
 
 /**
- * Runs [process], sends its output lines to [events] and returns its exit code. [softStop] asks the process to end
+ * Runs [process], sends its output text to [events] and returns its exit code. [softStop] asks the process to end
  * (SIGTERM) and keeps reading, so a JVM prints from its shutdown hooks; a cancellation kills it at once.
  */
 private suspend fun runProcess(
@@ -126,10 +126,10 @@ private suspend fun runProcess(
     softStop: Job,
 ): Int = coroutineScope {
     val stdout = launch(Dispatchers.IO) {
-        process.inputStream.forEachOutputPart { text, lineEnd -> events.trySend(RunTaskEvent.StdOutput(text, lineEnd)) }
+        process.inputStream.forEachOutputText { events.trySend(RunTaskEvent.StdOutput(it)) }
     }
     val stderr = launch(Dispatchers.IO) {
-        process.errorStream.forEachOutputPart { text, lineEnd -> events.trySend(RunTaskEvent.StdErrOutput(text, lineEnd)) }
+        process.errorStream.forEachOutputText { events.trySend(RunTaskEvent.StdErrOutput(it)) }
     }
     val pump = if (input != null) pumpInput(process, input) else {
         withContext(Dispatchers.IO) { process.outputStream.close() }
@@ -235,36 +235,17 @@ fun jdwpAgent(port: Int): String = "-agentlib:jdwp=transport=dt_socket,server=y,
 fun jdwpFirst(debugPort: Int?, vmArgs: List<String>): List<String> = listOfNotNull(debugPort?.let(::jdwpAgent)) + vmArgs
 
 /**
- * Reads the output of a program until its end and gives [onText] the text as it arrives. A whole line comes without
- * its line end (`\n` or `\r\n`) and with `lineEnd = true`. When the program writes no more for the moment, the text
- * after the last line end comes with `lineEnd = false`: a prompt reaches the reader before its answer. So a line that
- * the program, or a tool that relays it (Gradle), writes in two writes can come in two parts. The reader cannot tell a
- * program that waits from one that ended, so a last text without a line end comes the same way. A `\r` at the end of
- * such a text waits for the next read, because it can be the start of `\r\n`.
+ * Reads the output of a program until its end and gives [onText] the text as it arrives: each non-empty text that one
+ * read gives, unchanged. The line ends (`\n`, `\r\n`, `\r`) stay in the text. A text can hold a part of a line or many
+ * lines, so a consumer that needs lines must join the texts first.
  */
-fun InputStream.forEachOutputPart(onText: (text: String, lineEnd: Boolean) -> Unit) {
+fun InputStream.forEachOutputText(onText: (text: String) -> Unit) {
     // The reader blocks at most once per read, so a read gives what the program wrote so far.
     val reader = reader(Charsets.UTF_8)
     val buffer = CharArray(8192)
-    val pending = StringBuilder()
     while (true) {
         val count = reader.read(buffer)
         if (count < 0) break
-        var start = 0
-        for (index in 0 until count) {
-            if (buffer[index] != '\n') continue
-            pending.appendRange(buffer, start, index)
-            if (pending.endsWith('\r')) pending.setLength(pending.length - 1)
-            onText(pending.toString(), true)
-            pending.setLength(0)
-            start = index + 1
-        }
-        pending.appendRange(buffer, start, count)
-        if (pending.isEmpty() || reader.ready()) continue
-        val end = if (pending.endsWith('\r')) pending.length - 1 else pending.length
-        if (end == 0) continue
-        onText(pending.substring(0, end), false)
-        pending.delete(0, end)
+        if (count > 0) onText(String(buffer, 0, count))
     }
-    pending.removeSuffix("\r").takeIf { it.isNotEmpty() }?.let { onText(it.toString(), false) }
 }
