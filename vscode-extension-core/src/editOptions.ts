@@ -8,13 +8,14 @@ import {
 } from 'vscode-languageclient/node';
 import {
   type EditOptionsParams,
+  type EditOptionsPreviewMessage,
   type EditOptionsResult,
   type OptionValue,
   parseEditOptionsMessage,
   renderEditOptionsHtml,
 } from './editOptionsModel';
 import { getContext } from './extension';
-import { subscribeToClientEvent } from './lspClient';
+import { sendLspCommand, subscribeToClientEvent } from './lspClient';
 
 const editOptionsRequest = new RequestType<EditOptionsParams, EditOptionsResult, void>(
   'intellij/editOptions',
@@ -27,10 +28,13 @@ const editOptionsRequest = new RequestType<EditOptionsParams, EditOptionsResult,
  *
  * The answer must always be a result. A closed panel answers a cancel, and so does a stopped client. When a value is
  * not valid, the server sends the request again with the values of the user and the messages.
+ *
+ * A form can have a preview. When the user changes a value, the `previewEditOptions` command of the server answers
+ * the text of the preview for the new values.
  */
 export function registerEditOptionsHandler(client: LanguageClient): void {
   const subscription = client.onRequest(editOptionsRequest, (params, token) =>
-    showEditOptions(params, token),
+    showEditOptions(client, params, token),
   );
   getContext().subscriptions.push(subscription);
 }
@@ -41,6 +45,7 @@ export function registerEditOptionsHandler(client: LanguageClient): void {
  * so the next command of the server does not compete with the focus change.
  */
 function showEditOptions(
+  client: LanguageClient,
   params: EditOptionsParams,
   token: CancellationToken,
 ): Promise<EditOptionsResult> {
@@ -65,6 +70,26 @@ function showEditOptions(
       void focusEditor(editor).finally(() => resolve(result));
     };
 
+    // The answers of the server can come in another order than the changes of the user. Only the last change counts.
+    let lastChange = 0;
+    const updatePreview = async (values: Record<string, OptionValue>) => {
+      if (typeof params.sessionId !== 'number') return;
+
+      const change = ++lastChange;
+      try {
+        const text = await sendLspCommand<string | null>(client, 'previewEditOptions', [
+          params.sessionId,
+          values,
+        ]);
+        if (answered || change !== lastChange || typeof text !== 'string') return;
+
+        const message: EditOptionsPreviewMessage = { type: 'preview', text };
+        void panel.webview.postMessage(message);
+      } catch {
+        // The preview is a convenience. After a failure, the form keeps its last text.
+      }
+    };
+
     disposables.push(
       token.onCancellationRequested(() => finish(undefined)),
       subscribeToClientEvent((_, stateChange) => {
@@ -73,7 +98,9 @@ function showEditOptions(
       panel.webview.onDidReceiveMessage((message: unknown) => {
         const parsed = parseEditOptionsMessage(message);
         if (!parsed) return;
-        finish(parsed.type === 'submit' ? parsed.values : undefined);
+
+        if (parsed.type === 'change') void updatePreview(parsed.values);
+        else finish(parsed.type === 'submit' ? parsed.values : undefined);
       }),
       panel.onDidDispose(() => finish(undefined)),
     );

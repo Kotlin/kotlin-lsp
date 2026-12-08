@@ -195,6 +195,198 @@ test('renders a row of inputs for each element of a string list', () => {
   assert.equal(html.match(/<div class="table-row"><input type="text" value="[ab]">/g)?.length, 2);
 });
 
+test('renders no input for a row without a cell in a column of a table', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'table',
+          label: 'Parameters',
+          columns: [
+            { bindId: 'names', name: 'Name' },
+            { bindId: 'defaults', name: 'Default value' },
+          ],
+        },
+      ],
+      values: { names: ['a', 'b'], defaults: [null, ''] },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /<div class="table-row"><input type="text" value="a"><span class="no-cell"><\/span><button/,
+  );
+  assert.match(
+    html,
+    /<div class="table-row"><input type="text" value="b"><input type="text" value=""><button/,
+  );
+  // the row of the Add button has a cell in each column
+  assert.match(
+    html,
+    /<template><div class="table-row"><input type="text" value=""><input type="text" value=""><button/,
+  );
+});
+
+test('renders a detail cell with the name of its column as a placeholder, and leaves the column out of the header', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'table',
+          label: 'Parameters',
+          columns: [
+            { bindId: 'names', name: 'Name' },
+            { bindId: 'defaults', name: 'Default value', detail: true },
+          ],
+        },
+      ],
+      values: { names: ['a', 'b'], defaults: [null, '1'] },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(html, /<div class="table compact detailed" data-kind="table"/);
+  assert.match(html, /<div class="table-row header"><span>Name<\/span><button/);
+  // A row without the cell keeps a hidden place for it, so the script reads the cells in the order of the columns.
+  assert.match(
+    html,
+    /<div class="cells"><input type="text" value="a"><span class="no-cell" hidden><\/span><\/div><button/,
+  );
+  assert.match(
+    html,
+    /<div class="cells"><input type="text" value="b"><input type="text" class="detail" value="1" placeholder="Default value" aria-label="Default value"><\/div><button/,
+  );
+  // The row of the Add button has the cell.
+  assert.match(
+    html,
+    /<template><div class="table-row"><div class="cells"><input type="text" value=""><input type="text" class="detail" value="" placeholder="Default value" aria-label="Default value"><\/div><button/,
+  );
+});
+
+test('shows the buttons that move a row only for a table with their labels', () => {
+  const columns = [{ bindId: 'names', name: '' }];
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'table',
+          label: 'Ordered',
+          columns,
+          moveUpLabel: 'Move up',
+          moveDownLabel: 'Move down',
+        },
+        { kind: 'table', label: 'Plain', columns: [{ bindId: 'others', name: '' }] },
+      ],
+      values: { names: ['a', 'b', 'c'], others: ['d'] },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /value="b"><button type="button" class="secondary move-row" data-move="up" title="Move up" aria-label="Move up">\u2191<\/button><button type="button" class="secondary move-row" data-move="down" title="Move down" aria-label="Move down">\u2193<\/button><button type="button" class="secondary remove-row">Remove</,
+  );
+  assert.match(html, /value="d"><button type="button" class="secondary remove-row">Remove</);
+});
+
+test('gives the header the columns of a row only in a table with a row order or a detail column', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'table',
+          label: 'Ordered',
+          columns: [{ bindId: 'names', name: 'Name' }],
+          moveUpLabel: 'Move up',
+          moveDownLabel: 'Move down',
+        },
+        { kind: 'table', label: 'Plain', columns: [{ bindId: 'others', name: 'Other' }] },
+      ],
+      values: { names: ['a'], others: ['b'] },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /<div class="table compact" data-kind="table" data-columns="\[&quot;names&quot;]">\n<div class="table-row header"><span>Name<\/span><button type="button" class="secondary move-row"/,
+  );
+  // A table without them keeps its header and its style.
+  assert.match(
+    html,
+    /<div class="table" data-kind="table" data-columns="\[&quot;others&quot;]">\n<div class="table-row header"><span>Other<\/span><span><\/span><\/div>/,
+  );
+});
+
+test('disables the button that moves the first row up and the button that moves the last row down', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'table',
+          label: 'Ordered',
+          columns: [{ bindId: 'names', name: '' }],
+          moveUpLabel: 'Move up',
+          moveDownLabel: 'Move down',
+        },
+        {
+          kind: 'table',
+          label: 'One row',
+          columns: [{ bindId: 'others', name: '' }],
+          moveUpLabel: 'Move up',
+          moveDownLabel: 'Move down',
+        },
+      ],
+      values: { names: ['a', 'b'], others: ['c'] },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /value="a"><button [^>]*data-move="up"[^>]* disabled>\u2191<\/button><button [^>]*data-move="down"[^>]*aria-label="Move down">\u2193</,
+  );
+  assert.match(
+    html,
+    /value="b"><button [^>]*data-move="up"[^>]*aria-label="Move up">\u2191<\/button><button [^>]*data-move="down"[^>]* disabled>\u2193</,
+  );
+  assert.match(
+    html,
+    /value="c"><button [^>]*data-move="up"[^>]* disabled>\u2191<\/button><button [^>]*data-move="down"[^>]* disabled>\u2193<\/button><button type="button" class="secondary remove-row">Remove</,
+  );
+});
+
+test('shows the preview of a form under its controls', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [{ kind: 'string', bindId: 'name', prefix: 'Name:', suffix: '' }],
+      values: { name: 'run' },
+      preview: { label: 'Signature Preview', text: 'func run(a <-chan int)' },
+      sessionId: 7,
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(
+    html,
+    /value="run"><\/div>\n<div class="block-label" id="preview-label">Signature Preview<\/div>\n<pre class="preview" id="preview" role="note" aria-labelledby="preview-label">func run\(a &lt;-chan int\)<\/pre>\n<div class="buttons">/,
+  );
+});
+
+test('shows no preview for a form without it', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [{ kind: 'string', bindId: 'name', prefix: 'Name:', suffix: '' }],
+      values: { name: 'run' },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.doesNotMatch(html, /id="preview"/);
+  assert.match(html, /value="run"><\/div>\n<div class="buttons">/);
+});
+
 test('renders a multi selector as a list box', () => {
   const html = renderEditOptionsHtml(
     params({
@@ -341,12 +533,18 @@ test('renders a group without column labels as before', () => {
 test('accepts only well-formed messages of the webview', () => {
   assert.deepEqual(parseEditOptionsMessage({ type: 'cancel' }), { type: 'cancel' });
   assert.deepEqual(
-    parseEditOptionsMessage({ type: 'submit', values: { a: true, b: ['x'], c: {} } }),
+    parseEditOptionsMessage({ type: 'submit', values: { a: true, b: ['x', null], c: {} } }),
     {
       type: 'submit',
-      values: { a: true, b: ['x'] },
+      values: { a: true, b: ['x', null] },
     },
   );
+  assert.deepEqual(parseEditOptionsMessage({ type: 'change', values: { a: 'x', b: 1 } }), {
+    type: 'change',
+    values: { a: 'x', b: 1 },
+  });
   assert.equal(parseEditOptionsMessage({ type: 'submit' }), undefined);
+  assert.equal(parseEditOptionsMessage({ type: 'change' }), undefined);
+  assert.equal(parseEditOptionsMessage({ type: 'preview', values: {} }), undefined);
   assert.equal(parseEditOptionsMessage('submit'), undefined);
 });

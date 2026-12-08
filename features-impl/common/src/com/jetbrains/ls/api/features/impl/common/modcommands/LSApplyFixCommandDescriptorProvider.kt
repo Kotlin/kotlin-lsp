@@ -30,7 +30,8 @@ private val LOG = logger<LSApplyFixCommandDescriptorProvider>()
  * Provides a command that executes a [ModCommand][com.intellij.modcommand.ModCommand]-based quick fix.
  */
 object LSApplyFixCommandDescriptorProvider : LSCommandDescriptorProvider {
-    override val commandDescriptors: List<LSCommandDescriptor> get() = listOf(commandDescriptor, resolveCommandDescriptor)
+    override val commandDescriptors: List<LSCommandDescriptor>
+        get() = listOf(commandDescriptor, resolveCommandDescriptor, previewEditOptionsCommandDescriptor)
 
     /** Set once a command without stamps was logged, so a client that never sends them does not flood the log. */
     private val unstampedCommandLogged = AtomicBoolean()

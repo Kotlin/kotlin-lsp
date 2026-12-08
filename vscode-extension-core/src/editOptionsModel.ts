@@ -52,10 +52,14 @@ export type OptionComponent =
     }
   | { kind: 'stringList'; bindId: string; label: string; description?: string | null }
   | {
+      // The value of a column is the list of its cells. A `null` cell is a row without a cell in that column.
+      // With the labels of the move buttons, the order of the rows has a meaning, and the user can move a row.
       kind: 'table';
       label: string;
-      columns: { bindId: string; name: string }[];
+      columns: TableColumn[];
       description?: string | null;
+      moveUpLabel?: string | null;
+      moveDownLabel?: string | null;
     }
   | {
       kind: 'multiSelector';
@@ -73,6 +77,18 @@ export type OptionComponent =
   // The server sends the checkboxes of a panel without their `kind`.
   | { kind: 'checkboxPanel'; checkboxes: Omit<CheckboxComponent, 'kind'>[] };
 
+/**
+ * A column of a table. The cell of a detail column is under the first cell of its row and has its width, with the name
+ * of the column as its placeholder. The header has no detail column.
+ */
+type TableColumn = { bindId: string; name: string; detail?: boolean | null };
+
+/** The labels of the buttons that move a row of a table. */
+type MoveLabels = { up: string; down: string };
+
+/** A button of a row of a table. */
+type RowButton = 'up' | 'down' | 'remove';
+
 /** An element of a multi selector. The form shows the elements with the same [groupName] under one header. */
 type SelectorElement = { text: string; secondaryText?: string | null; groupName?: string | null };
 
@@ -84,8 +100,11 @@ type CheckboxComponent = {
   description?: string | null;
 };
 
-/** The value of one option. A list holds strings, or the indexes of the selected elements of a multi selector. */
-export type OptionValue = boolean | number | string | string[] | number[];
+/**
+ * The value of one option. A list holds strings, or the indexes of the selected elements of a multi selector.
+ * The list of a column of a table holds a `null` for a row without a cell in that column.
+ */
+export type OptionValue = boolean | number | string | (string | null)[] | number[];
 
 export type EditOptionsParams = {
   title: string;
@@ -96,22 +115,30 @@ export type EditOptionsParams = {
   cancelLabel: string;
   addLabel: string;
   removeLabel: string;
+  /** A text under the controls that shows what the values of the form give. The user cannot edit it. */
+  preview?: { label: string; text: string } | null;
+  /** The id of a form with a preview. The server answers the text of the preview for this id and new values. */
+  sessionId?: number | null;
 };
 
 /** `values` is absent when the user cancelled the form. */
 export type EditOptionsResult = { values?: Record<string, OptionValue> };
 
-/** A message from the webview script to the extension. */
+/** A message from the webview script to the extension. A form with a preview sends `change` when a value changes. */
 export type EditOptionsMessage =
-  | { type: 'submit'; values: Record<string, OptionValue> }
+  | { type: 'submit' | 'change'; values: Record<string, OptionValue> }
   | { type: 'cancel' };
+
+/** The message from the extension to the webview script with the new text of the preview. */
+export type EditOptionsPreviewMessage = { type: 'preview'; text: string };
 
 /** Narrows a message of the webview, which is external input. */
 export function parseEditOptionsMessage(message: unknown): EditOptionsMessage | undefined {
   if (typeof message !== 'object' || message === null) return undefined;
   const { type, values } = message as { type?: unknown; values?: unknown };
   if (type === 'cancel') return { type };
-  if (type !== 'submit' || typeof values !== 'object' || values === null) return undefined;
+  if ((type !== 'submit' && type !== 'change') || typeof values !== 'object' || values === null)
+    return undefined;
 
   const result: Record<string, OptionValue> = {};
   for (const [bindId, value] of Object.entries(values)) {
@@ -125,7 +152,7 @@ function isOptionValue(value: unknown): value is OptionValue {
     return true;
   if (!Array.isArray(value)) return false;
   return (
-    value.every((item) => typeof item === 'string') ||
+    value.every((item) => typeof item === 'string' || item === null) ||
     value.every((item) => typeof item === 'number')
   );
 }
@@ -145,6 +172,10 @@ export type RenderOptions = {
 export function renderEditOptionsHtml(params: EditOptionsParams, options: RenderOptions): string {
   const renderer = new FormRenderer(params);
   const body = renderer.components(params.components);
+  const preview = params.preview
+    ? `<div class="block-label" id="preview-label">${escapeHtml(params.preview.label)}</div>\n` +
+      `<pre class="preview" id="preview" role="note" aria-labelledby="preview-label">${escapeHtml(params.preview.text)}</pre>\n`
+    : '';
   const nonce = escapeHtml(options.nonce);
   return `<!DOCTYPE html>
 <html lang="en">
@@ -159,7 +190,7 @@ export function renderEditOptionsHtml(params: EditOptionsParams, options: Render
 <h2>${escapeHtml(params.title)}</h2>
 <form id="form" novalidate>
 ${body}
-<div class="buttons">
+${preview}<div class="buttons">
 <button type="submit" class="primary">${escapeHtml(params.okLabel)}</button>
 <button type="button" id="cancel" class="secondary">${escapeHtml(params.cancelLabel)}</button>
 </div>
@@ -254,7 +285,14 @@ class FormRenderer {
           component.description,
         );
       case 'table':
-        return this.table(component.label, component.columns, component.description);
+        return this.table(
+          component.label,
+          component.columns,
+          component.description,
+          component.moveUpLabel && component.moveDownLabel
+            ? { up: component.moveUpLabel, down: component.moveDownLabel }
+            : undefined,
+        );
       case 'multiSelector':
         return this.multiSelector(component);
       case 'group':
@@ -360,26 +398,50 @@ class FormRenderer {
 
   private table(
     label: string,
-    columns: { bindId: string; name: string }[],
+    columns: TableColumn[],
     description?: string | null,
+    moveLabels?: MoveLabels,
   ): string {
-    const cells = columns.map((column) => this.list(column.bindId));
+    const cells = columns.map((column) => this.cells(column.bindId));
     const rowCount = Math.max(0, ...cells.map((list) => list.length));
-    const header = columns.some((column) => column.name !== '')
-      ? `<div class="table-row header">${columns.map((column) => `<span>${escapeHtml(column.name)}</span>`).join('')}<span></span></div>`
+    const main = columns.filter((column) => !column.detail);
+    const detailed = main.length < columns.length;
+    // A table with a row order or with a detail column is compact: an input can be narrow, and the hidden buttons give
+    // the header the columns of a row. Each other table keeps its look.
+    const compact = detailed || moveLabels !== undefined;
+    const classes = `table${compact ? ' compact' : ''}${detailed ? ' detailed' : ''}`;
+    const headerEnd = compact
+      ? this.rowButtons(moveLabels, ['up', 'down', 'remove'])
+      : '<span></span>';
+    const header = main.some((column) => column.name !== '')
+      ? `<div class="table-row header">${main.map((column) => `<span>${escapeHtml(column.name)}</span>`).join('')}${headerEnd}</div>`
       : '';
     const rows: string[] = [];
     for (let row = 0; row < rowCount; row++) {
-      rows.push(this.tableRow(cells.map((list) => list[row] ?? '')));
+      const disabled: RowButton[] = [];
+      if (row === 0) disabled.push('up');
+      if (row === rowCount - 1) disabled.push('down');
+      rows.push(
+        this.tableRow(
+          columns,
+          cells.map((list) => (row < list.length ? list[row] : '')),
+          moveLabels,
+          disabled,
+        ),
+      );
     }
     const bindIds = escapeHtml(JSON.stringify(columns.map((column) => column.bindId)));
     const errors = columns.map((column) => this.error(column.bindId)).filter((line) => line !== '');
     return [
       label !== '' ? `<div class="block-label">${escapeHtml(label)}</div>` : '',
-      `<div class="table" data-kind="table" data-columns="${bindIds}">`,
+      `<div class="${classes}" data-kind="table" data-columns="${bindIds}">`,
       header,
       `<div class="table-rows">${rows.join('')}</div>`,
-      `<template>${this.tableRow(columns.map(() => ''))}</template>`,
+      `<template>${this.tableRow(
+        columns,
+        columns.map(() => ''),
+        moveLabels,
+      )}</template>`,
       `<button type="button" class="secondary add-row">${escapeHtml(this.params.addLabel)}</button>`,
       '</div>',
       this.description(description),
@@ -389,9 +451,54 @@ class FormRenderer {
       .join('\n');
   }
 
-  private tableRow(cells: string[]): string {
-    const inputs = cells.map((cell) => `<input type="text" value="${escapeHtml(cell)}">`).join('');
-    return `<div class="table-row">${inputs}<button type="button" class="secondary remove-row">${escapeHtml(this.params.removeLabel)}</button></div>`;
+  /**
+   * Renders a row: the cell of each column in the order of the columns, and then the buttons of the row. In a table
+   * with a detail column, the cells are a grid, so the detail cell gets the width of the first column.
+   */
+  private tableRow(
+    columns: TableColumn[],
+    cells: (string | null)[],
+    moveLabels?: MoveLabels,
+    disabled: RowButton[] = [],
+  ): string {
+    const inputs = cells.map((cell, index) => this.tableCell(columns[index], cell)).join('');
+    const content = columns.some((column) => column.detail)
+      ? `<div class="cells">${inputs}</div>`
+      : inputs;
+    return `<div class="table-row">${content}${this.rowButtons(moveLabels, disabled)}</div>`;
+  }
+
+  /**
+   * Renders a cell. A `null` cell gets an empty place of the width of an input, so the columns stay in line.
+   *
+   * The style puts a detail cell under the first cell of its row, and a `null` detail cell takes no place. The cell
+   * stays at the place of its column in the row, because the script reads the cells of a row in their order.
+   */
+  private tableCell(column: TableColumn, cell: string | null): string {
+    if (!column.detail) {
+      return cell === null
+        ? '<span class="no-cell"></span>'
+        : `<input type="text" value="${escapeHtml(cell)}">`;
+    }
+    if (cell === null) return '<span class="no-cell" hidden></span>';
+
+    const name = escapeHtml(column.name);
+    return `<input type="text" class="detail" value="${escapeHtml(cell)}" placeholder="${name}" aria-label="${name}">`;
+  }
+
+  /**
+   * The buttons of a row: the buttons that move it, when the order of the rows has a meaning, and the Remove button.
+   * The first row cannot move up and the last row cannot move down, so these buttons are [disabled]. The script of
+   * the webview keeps them so when the rows change.
+   */
+  private rowButtons(moveLabels?: MoveLabels, disabled: RowButton[] = []): string {
+    const state = (button: RowButton) => (disabled.includes(button) ? ' disabled' : '');
+    const move = (direction: 'up' | 'down', arrow: string, label: string) =>
+      `<button type="button" class="secondary move-row" data-move="${direction}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${state(direction)}>${arrow}</button>`;
+    const moves = moveLabels
+      ? move('up', '\u2191', moveLabels.up) + move('down', '\u2193', moveLabels.down)
+      : '';
+    return `${moves}<button type="button" class="secondary remove-row"${state('remove')}>${escapeHtml(this.params.removeLabel)}</button>`;
   }
 
   /**
@@ -523,6 +630,12 @@ class FormRenderer {
     return Array.isArray(value) ? value.map(String) : [];
   }
 
+  /** The cells of a column of a table. */
+  private cells(bindId: string): (string | null)[] {
+    const value = this.params.values[bindId];
+    return Array.isArray(value) ? value.map((cell) => (cell === null ? null : String(cell))) : [];
+  }
+
   private id(): string {
     return `c${this.nextId++}`;
   }
@@ -606,6 +719,20 @@ hr { border: none; border-top: 1px solid var(--vscode-panel-border); margin: 12p
 .table-row { display: flex; gap: 4px; margin: 2px 0; }
 .table-row.header span { flex: 1; font-weight: 600; }
 .table-row input { flex: 1; min-width: 120px; }
+.compact .table-row.header span { min-width: 80px; padding: 0 7px; }
+.compact .table-row.header button { visibility: hidden; height: 0; padding-top: 0; padding-bottom: 0; }
+.compact .table-row input[type="text"] { min-width: 80px; }
+.table-row .move-row { padding: 4px 8px; }
+.table-row .move-row:disabled:hover { background: var(--vscode-button-secondaryBackground); }
+.table-row .no-cell { flex: 1; min-width: 80px; padding: 0 7px; }
+.detailed .table-row { align-items: flex-start; }
+.detailed .table-rows .table-row + .table-row { margin-top: 6px; }
+.table-row .cells { flex: 1; display: grid; grid-auto-columns: minmax(80px, 1fr); gap: 2px 4px; }
+.table-row .cells > * { grid-row: 1; }
+.table-row .cells > input[type="text"] { box-sizing: border-box; width: 100%; }
+.table-row .cells > input[type="text"].detail { grid-row: 2; grid-column: 1; }
+.table-row input.detail::placeholder { color: var(--vscode-input-placeholderForeground); }
+.preview { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); background: var(--vscode-textCodeBlock-background); margin: 0; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tab-headers { display: flex; gap: 2px; border-bottom: 1px solid var(--vscode-panel-border); margin: 8px 0; }
 .tab { background: none; color: var(--vscode-foreground); border: none; border-bottom: 2px solid transparent; padding: 4px 10px; cursor: pointer; }
 .tab.selected { border-bottom-color: var(--vscode-focusBorder); }
@@ -620,7 +747,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /**
  * The script of the webview. It enables the children of a checked checkbox or radio button, edits the rows of a table,
- * switches the tabs, and posts the values on a submit. It is plain JavaScript in a string, because the webview loads no module.
+ * switches the tabs, and posts the values on a submit. In a form with a preview, it also posts the values when one
+ * changes, and it shows the text that the extension answers. It is plain JavaScript in a string, because the webview
+ * loads no module.
  */
 const FORM_SCRIPT = `
 (() => {
@@ -634,14 +763,25 @@ const FORM_SCRIPT = `
       children.classList.toggle('disabled', !enabled);
       for (const control of children.querySelectorAll('input, select, textarea, button')) control.disabled = !enabled;
     }
+    updateMoveButtons();
+  };
+
+  // The first row of a table cannot move up, and the last row cannot move down.
+  const updateMoveButtons = () => {
+    for (const button of form.querySelectorAll('.table-rows .move-row')) {
+      const row = button.closest('.table-row');
+      const neighbour = button.dataset.move === 'up' ? row.previousElementSibling : row.nextElementSibling;
+      const enabled = row.closest('.children')?.classList.contains('disabled') !== true;
+      button.disabled = !enabled || neighbour === null;
+    }
   };
 
   const tableValues = (table) => {
     const columns = JSON.parse(table.dataset.columns);
     const result = columns.map(() => []);
     for (const row of table.querySelectorAll('.table-rows .table-row')) {
-      const cells = [...row.querySelectorAll('input')].map((input) => input.value);
-      if (cells.every((cell) => cell.trim() === '')) continue;
+      const cells = [...row.querySelectorAll('input, .no-cell')].map((cell) => cell.tagName === 'INPUT' ? cell.value : null);
+      if (cells.every((cell) => cell === null || cell.trim() === '')) continue;
       cells.forEach((cell, index) => result[index].push(cell));
     }
     return columns.map((bindId, index) => [bindId, result[index]]);
@@ -681,9 +821,18 @@ const FORM_SCRIPT = `
       const table = target.closest('.table');
       const row = table.querySelector('template').content.firstElementChild.cloneNode(true);
       table.querySelector('.table-rows').appendChild(row);
+      updateMoveButtons();
       row.querySelector('input').focus();
     } else if (target.classList.contains('remove-row')) {
       target.closest('.table-row').remove();
+      updateMoveButtons();
+    } else if (target.classList.contains('move-row')) {
+      const row = target.closest('.table-row');
+      if (target.dataset.move === 'up') row.previousElementSibling?.before(row);
+      else row.nextElementSibling?.after(row);
+      updateMoveButtons();
+      // A row at the edge of the table has its other move button for the focus.
+      (target.disabled ? row.querySelector('.move-row:not(:disabled)') : target)?.focus();
     } else if (target.classList.contains('tab')) {
       const tabSet = target.closest('.tab-set');
       for (const tab of tabSet.querySelectorAll(':scope > .tab-headers > .tab')) tab.classList.toggle('selected', tab === target);
@@ -695,6 +844,25 @@ const FORM_SCRIPT = `
     vscode.postMessage({ type: 'submit', values: collect() });
   });
   document.getElementById('cancel').addEventListener('click', () => vscode.postMessage({ type: 'cancel' }));
+
+  const preview = document.getElementById('preview');
+  if (preview) {
+    // The user types faster than the server answers, so only a pause in the changes asks for a new text.
+    let timer;
+    const changed = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => vscode.postMessage({ type: 'change', values: collect() }), 150);
+    };
+    form.addEventListener('input', changed);
+    form.addEventListener('change', changed);
+    // The button of a removed row is not in its table anymore, so its class tells that the rows changed.
+    form.addEventListener('click', (event) => {
+      if (event.target.matches('.add-row, .remove-row, .move-row')) changed();
+    });
+    window.addEventListener('message', (event) => {
+      if (event.data?.type === 'preview' && typeof event.data.text === 'string') preview.textContent = event.data.text;
+    });
+  }
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') vscode.postMessage({ type: 'cancel' });
   });

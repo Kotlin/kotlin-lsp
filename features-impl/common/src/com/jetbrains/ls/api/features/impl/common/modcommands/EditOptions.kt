@@ -22,6 +22,7 @@ import com.intellij.codeInspection.options.OptString
 import com.intellij.codeInspection.options.OptStringList
 import com.intellij.codeInspection.options.OptTabSet
 import com.intellij.codeInspection.options.OptTable
+import com.intellij.codeInspection.options.OptTableColumn
 import com.intellij.codeInspection.options.OptionContainer
 import com.intellij.codeInspection.options.OptionController
 import com.intellij.codeInspection.options.StringValidator
@@ -36,6 +37,7 @@ import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.util.maybeStripHtml
 import com.jetbrains.ls.api.features.LspServerBundle
+import com.jetbrains.ls.api.features.commands.LSCommandDescriptor
 import com.jetbrains.ls.api.features.commands.refuseStaleDocument
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.ls.kotlinLsp.requests.core.PendingWorkspaceEdit
@@ -54,10 +56,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 
 private val LOG = logger<EditOptionsSession>()
 
@@ -152,17 +158,30 @@ sealed interface OptionComponentData {
         val description: String? = null,
     ) : OptionComponentData
 
-    /** An [OptTable]. Each column has its own `bindId`, and its value is the list of the cells of the column. */
+    /**
+     * An [OptTable]. Each column has its own `bindId`, and its value is the list of the cells of the column.
+     * A `null` cell is a row without a cell in that column, and the client shows no input for it. A row that the user
+     * adds has a cell in each column.
+     *
+     * A table with a [moveUpLabel] and a [moveDownLabel] has rows in an order that has a meaning, see
+     * [EditOptionsForm.hasRowOrder]. The client shows buttons with these labels that move a row.
+     *
+     * The client shows a [detail][TableColumn.detail] column under the first cell of a row, see
+     * [EditOptionsForm.isDetail].
+     */
     @Serializable
     @SerialName("table")
     data class Table(
         val label: String,
         val columns: List<TableColumn>,
         val description: String? = null,
+        val moveUpLabel: String? = null,
+        val moveDownLabel: String? = null,
     ) : OptionComponentData
 
+    /** A column of a [Table]. [detail] is `true` for a detail column, and absent for each other column. */
     @Serializable
-    data class TableColumn(val bindId: String, val name: String)
+    data class TableColumn(val bindId: String, val name: String, val detail: Boolean? = null)
 
     /**
      * An [OptMultiSelector]. The value is the list of the indexes of the selected [elements].
@@ -233,8 +252,33 @@ interface EditOptionsForm {
      * The labels of the columns of [group] after its first column, when the group is a grid: a table of controls
      * with a row for each [OptHorizontalStack] of the group. `null` for a group that is no grid.
      */
-    fun columnLabels(group: OptGroup): List<String>?
+    fun columnLabels(group: OptGroup): List<String>? = null
+
+    /** `true` for a table with rows in an order that has a meaning. The client then lets the user move a row. */
+    fun hasRowOrder(table: OptTable): Boolean = false
+
+    /**
+     * `true` for a detail column of a table. The client shows its cell under the first cell of the row, with the width
+     * of that cell, and the name of the column is the placeholder of the cell. The header of the table has no detail
+     * column. A row with a `null` cell in the column has nothing under it, so the column takes a place only in the rows
+     * that have it.
+     */
+    fun isDetail(column: OptTableColumn): Boolean = false
+
+    /**
+     * The preview of the form for the options of this container, or `null` for a form without a preview. While the
+     * form is open, the client asks for the text again after each change of a value, see
+     * [previewEditOptionsCommandDescriptor]. Each call runs in a read action, on a new container.
+     */
+    fun preview(): EditOptionsPreview? = null
 }
+
+/**
+ * A text under the controls of a form that shows what the values of the form give, such as the signature of a
+ * function. The user cannot edit it. [label] is its title.
+ */
+@Serializable
+data class EditOptionsPreview(val label: String, val text: String)
 
 /**
  * The form to show, and the text to show it with. The server sends every user-visible string, because a localized
@@ -242,6 +286,9 @@ interface EditOptionsForm {
  *
  * [errors] holds a message by `bindId`. The server sends it again with the [values] of the user when a value is not
  * valid, so the user can correct it.
+ *
+ * [preview] is the preview of the form for [values], see [EditOptionsForm.preview]. Only a form with a preview has
+ * a [sessionId]: it names the form in [previewEditOptionsCommandDescriptor].
  */
 @Serializable
 data class EditOptionsParams(
@@ -253,6 +300,8 @@ data class EditOptionsParams(
     val cancelLabel: String,
     val addLabel: String,
     val removeLabel: String,
+    val preview: EditOptionsPreview? = null,
+    val sessionId: Long? = null,
 )
 
 /** The answer of the user to an [EditOptionsRequest]. [values] is `null` when the user cancelled the form. */
@@ -317,6 +366,17 @@ class EditOptionsSession(
         } ?: return EditOptionsOutcome.NotAvailable
         val data = ModCommandData.from(next, currentContext, server) ?: return EditOptionsOutcome.NotSupported
         return EditOptionsOutcome.Ready(data)
+    }
+
+    /**
+     * The preview of the form for [values], or `null` for a form without a preview. Must run in a read action.
+     * A value that the form cannot hold keeps the option of the container, as in a form that the user did not finish.
+     */
+    fun preview(values: Map<String, JsonElement>): EditOptionsPreview? {
+        val container = command.containerSupplier.get()
+        val form = container as? EditOptionsForm ?: return null
+        OptionValueWriter(container.optionController, values, LinkedHashMap()).write(container.optionsPane.components)
+        return form.preview()
     }
 }
 
@@ -388,6 +448,7 @@ internal suspend fun executeEditOptions(
     var values = command.values
     var errors = emptyMap<String, String>()
     while (true) {
+        val preview = findSession(command.sessionId)?.let { session -> readAction { session.preview(values) } }
         val result = client.request(
             requestType = EditOptionsRequest,
             params = EditOptionsParams(
@@ -399,6 +460,8 @@ internal suspend fun executeEditOptions(
                 cancelLabel = LspServerBundle.message("edit.options.action.cancel"),
                 addLabel = LspServerBundle.message("edit.options.action.add"),
                 removeLabel = LspServerBundle.message("edit.options.action.remove"),
+                preview = preview,
+                sessionId = command.sessionId.takeIf { preview != null },
             ),
         )
         val answered = result.values ?: return false
@@ -420,6 +483,25 @@ internal suspend fun executeEditOptions(
         }
     }
 }
+
+/**
+ * Answers the text of the preview of an open form for the values that the user entered so far, see
+ * [EditOptionsForm.preview]. The arguments are the [EditOptionsParams.sessionId] of the form and its values by
+ * `bindId`. The answer is `null` for a form without a preview, and for a form that is not open anymore.
+ */
+internal val previewEditOptionsCommandDescriptor: LSCommandDescriptor = LSCommandDescriptor(
+    title = LspServerBundle.message("command.preview.edit.options"),
+    name = "previewEditOptions",
+    executor = { arguments ->
+        val server = contextOf<LSServer>()
+        val sessionId = arguments[0].jsonPrimitive.long
+        val values = arguments[1].jsonObject
+        val preview = server.withAnalysisContext {
+            findSession(sessionId)?.let { session -> readAction { session.preview(values) } }
+        }
+        preview?.let { JsonPrimitive(it.text) } ?: JsonNull
+    },
+)
 
 context(server: LSServer)
 private fun findSession(sessionId: Long): EditOptionsSession? =
@@ -504,12 +586,17 @@ private class OptionPaneReader(
         }
         is OptTable -> {
             for (column in component.children) {
-                values[column.bindId] = readStringList(column.bindId) ?: return null
+                values[column.bindId] = readStringList(column.bindId, ofTable = true) ?: return null
             }
+            val hasRowOrder = form?.hasRowOrder(component) == true
             OptionComponentData.Table(
                 component.label.text(),
-                component.children.map { OptionComponentData.TableColumn(it.bindId, it.name.text()) },
+                component.children.map { column ->
+                    OptionComponentData.TableColumn(column.bindId, column.name.text(), detail = true.takeIf { form?.isDetail(column) == true })
+                },
                 component.description.toHtml(),
+                moveUpLabel = LspServerBundle.message("edit.options.action.move.up").takeIf { hasRowOrder },
+                moveDownLabel = LspServerBundle.message("edit.options.action.move.down").takeIf { hasRowOrder },
             )
         }
         is OptMultiSelector -> {
@@ -548,9 +635,10 @@ private class OptionPaneReader(
         )
     }
 
-    private fun readStringList(bindId: String): JsonArray? {
+    /** The strings of a list. Only a column [of a table][ofTable] keeps a `null`: it is a row without a cell. */
+    private fun readStringList(bindId: String, ofTable: Boolean = false): JsonArray? {
         val list = controller.getOption(bindId) as? List<*> ?: return null
-        return JsonArray(list.map { JsonPrimitive(it?.toString() ?: "") })
+        return JsonArray(list.map { if (it == null && ofTable) JsonNull else JsonPrimitive(it?.toString() ?: "") })
     }
 
     private fun OptNumber.toData(integer: Boolean) = OptionComponentData.NumberField(
@@ -603,7 +691,7 @@ private class OptionValueWriter(
             is OptNumber -> writeNumber(component)
             is OptDropdown -> writeDropdown(component)
             is OptStringList -> writeStringList(component.bindId)
-            is OptTable -> component.children.forEach { writeStringList(it.bindId) }
+            is OptTable -> component.children.forEach { writeStringList(it.bindId, ofTable = true) }
             is OptMultiSelector -> writeSelection(component)
             is OptGroup -> writeAll(component.children)
             is OptHorizontalStack -> writeAll(component.children)
@@ -648,12 +736,15 @@ private class OptionValueWriter(
         controller.setOption(bindId, convertKey(key, type))
     }
 
-    private fun writeStringList(bindId: String) {
+    /** Only a column [of a table][ofTable] accepts a `null`: it is a row without a cell. */
+    private fun writeStringList(bindId: String, ofTable: Boolean = false) {
         val value = values[bindId] as? JsonArray ?: return
-        val strings = value.map { (it as? JsonPrimitive)?.stringOrNull ?: return invalid(bindId) }
+        val strings = value.map { cell ->
+            if (ofTable && cell is JsonNull) null else (cell as? JsonPrimitive)?.stringOrNull ?: return invalid(bindId)
+        }
         // The IDE edits the list of the option in place, so a getter-only option accepts the same list back.
         @Suppress("UNCHECKED_CAST")
-        val list = controller.getOption(bindId) as? MutableList<String> ?: return invalid(bindId)
+        val list = controller.getOption(bindId) as? MutableList<String?> ?: return invalid(bindId)
         list.clear()
         list.addAll(strings)
         controller.setOption(bindId, list)
