@@ -10,6 +10,7 @@ import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.fileName
 import com.jetbrains.ls.api.core.util.findVirtualFile
+import com.jetbrains.ls.api.core.util.toPath
 import com.jetbrains.ls.api.features.LspServerBundle
 import com.jetbrains.ls.api.features.impl.common.processors.doRefactoring
 import com.jetbrains.ls.api.features.impl.common.utils.createDestination
@@ -28,6 +29,7 @@ import com.jetbrains.lsp.protocol.ShowMessageNotificationType
 import com.jetbrains.lsp.protocol.ShowMessageParams
 import com.jetbrains.lsp.protocol.WorkspaceEdit
 import org.jetbrains.annotations.Nls
+import kotlin.io.path.exists
 
 /**
  * Follows the logic of [com.intellij.refactoring.move.MoveHandler] but with the adaptation to the LSP.
@@ -64,10 +66,9 @@ internal object LSCommonMoveProvider : LSMoveProvider {
                 val delegates = if (isOnlyDirectories) LSMoveHandlerDelegate.forDirectories() else LSMoveHandlerDelegate.forFiles()
                 val sources = params.map {
                     val vFile = it.oldUri.findVirtualFile() ?: return@readAction MoveAnalysisResult.Error(
-                        LspServerBundle.message(
-                            "error.move.file.not.found",
-                            it.oldUri.fileName
-                        )
+                        // A file on disk that no imported module holds is not in the VFS of the server (LSP-2324).
+                        if (it.oldUri.toPath()?.exists() == true) LspServerBundle.message("error.move.file.outside.model", it.oldUri.fileName)
+                        else LspServerBundle.message("error.move.file.not.found", it.oldUri.fileName)
                     )
 
                     when {
