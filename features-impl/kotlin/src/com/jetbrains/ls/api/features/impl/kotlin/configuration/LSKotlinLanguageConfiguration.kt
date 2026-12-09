@@ -62,6 +62,7 @@ import com.jetbrains.ls.api.features.impl.kotlin.inline.LSKotlinInlineFunctionPr
 import com.jetbrains.ls.api.features.impl.kotlin.inline.LSKotlinInlineVariableProvider
 import com.jetbrains.ls.api.features.impl.kotlin.language.LSKotlinLanguage
 import com.jetbrains.ls.api.features.impl.kotlin.psi.kotlinInspectionPatcher
+import com.jetbrains.ls.api.features.impl.kotlin.pullUp.LSKotlinPullUpProvider
 import com.jetbrains.ls.api.features.impl.kotlin.rename.LSJvmRenameDirectoryProvider
 import com.jetbrains.ls.api.features.impl.kotlin.rename.LSKotlinRenameProvider
 import com.jetbrains.ls.api.features.impl.kotlin.semanticTokens.LSKotlinSemanticTokensProvider
@@ -126,6 +127,7 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         LSKotlinExtractFunctionProvider,
         LSSurroundWithCodeActionProvider(setOf(LSKotlinLanguage)),
         LSCommonSafeDeleteProvider(setOf(LSKotlinLanguage)),
+        LSKotlinPullUpProvider,
         LSCommonCopyProvider(setOf(LSKotlinLanguage), { declaration ->
             val type = ElementDescriptionUtil.getElementDescription(declaration, UsageViewTypeLocation.INSTANCE)
             KotlinBundle.message("copy.declaration.0.1", type, (declaration as KtNamedDeclaration).name.orEmpty())
