@@ -123,6 +123,7 @@ const OPT_FORK_FROM_WORKSPACE = 'intellij.forkFromWorkspace';
 const OPT_COMPLETION = 'intellij.completion';
 const OPT_HTTP_PROXY = 'http.proxy';
 const OPT_HTTP_PROXY_SUPPORT = 'http.proxySupport';
+const OPT_HTTP_NO_PROXY = 'http.noProxy';
 
 const INDEX_DIR_STATE_KEY = 'jetbrains.intellij.indexDir';
 
@@ -982,6 +983,8 @@ async function startServer({
   const configuredProxyOptions = proxyJvmOptions(
     configOption<string>(OPT_HTTP_PROXY),
     configOption<string>(OPT_HTTP_PROXY_SUPPORT),
+    configOption<string[]>(OPT_HTTP_NO_PROXY),
+    process.env,
   );
   const wslOptions = wslJvmOptions(process.platform, vscode.env.remoteName, process.env);
   const rawDataSharing = configOption(OPT_DATA_SHARING);
@@ -1113,6 +1116,7 @@ const LAUNCH_SETTINGS = [
   OPT_DEV_SERVER_PORT,
   OPT_HTTP_PROXY,
   OPT_HTTP_PROXY_SUPPORT,
+  OPT_HTTP_NO_PROXY,
 ];
 /**
  * Settings that reach `initializationOptions`, but the server reads them only for the session that `initialize`
