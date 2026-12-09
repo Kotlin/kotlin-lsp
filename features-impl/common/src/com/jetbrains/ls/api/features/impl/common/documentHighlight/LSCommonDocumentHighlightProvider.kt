@@ -25,6 +25,7 @@ import com.jetbrains.ls.api.core.util.getTargetsAtPosition
 import com.jetbrains.ls.api.core.util.toLspRange
 import com.jetbrains.ls.api.features.documentHighlight.LSDocumentHighlightProvider
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.DocumentHighlight
 import com.jetbrains.lsp.protocol.DocumentHighlightKind
@@ -37,31 +38,34 @@ class LSCommonDocumentHighlightProvider(
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun getDocumentHighlights(params: DocumentHighlightParams): List<DocumentHighlight>? {
         return server.withAnalysisContext {
-            readAction {
-                val virtualFile = params.findVirtualFile() ?: return@readAction null
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction null
-                val target = psiFile.getTargetsAtPosition(params.position, targetKinds).firstOrNull() ?: return@readAction null
-                val detector = ReadWriteAccessDetector.findDetector(target)
-                val handler = FindUsagesManager(project).getFindUsagesHandler(target, true/*forbid showing dialogs*/) ?: return@readAction null
+            // A resolve of a reference can ask a language service of another language, such as the TSKotlin checker.
+            withAllFileAnalysisWrappers(project) {
+                readAction {
+                    val virtualFile = params.findVirtualFile() ?: return@readAction null
+                    val psiFile = virtualFile.findPsiFile(project) ?: return@readAction null
+                    val target = psiFile.getTargetsAtPosition(params.position, targetKinds).firstOrNull() ?: return@readAction null
+                    val detector = ReadWriteAccessDetector.findDetector(target)
+                    val handler = FindUsagesManager(project).getFindUsagesHandler(target, true/*forbid showing dialogs*/) ?: return@readAction null
 
-                val kindsByRange = LinkedHashMap<TextRange, DocumentHighlightKind>()
-                val declarationKind = when {
-                    detector?.isDeclarationWriteAccess(target) == true -> DocumentHighlightKind.Write
-                    else -> DocumentHighlightKind.Text
-                }
-                declarationNameHostRanges(target, psiFile).forEach { kindsByRange[it] = declarationKind }
-                // The host file scope also covers its injections, so a target in the host or in any injection gets every usage.
-                handler.findReferencesToHighlight(target, LocalSearchScope(psiFile)).forEach { reference ->
-                    val kind = referenceKind(detector, target, reference)
-                    ReferenceRange.getAbsoluteRanges(reference).forEach { range ->
-                        hostRanges(reference.element, range, psiFile).forEach { kindsByRange.putIfAbsent(it, kind) }
+                    val kindsByRange = LinkedHashMap<TextRange, DocumentHighlightKind>()
+                    val declarationKind = when {
+                        detector?.isDeclarationWriteAccess(target) == true -> DocumentHighlightKind.Write
+                        else -> DocumentHighlightKind.Text
                     }
-                }
+                    declarationNameHostRanges(target, psiFile).forEach { kindsByRange[it] = declarationKind }
+                    // The host file scope also covers its injections, so a target in the host or in any injection gets every usage.
+                    handler.findReferencesToHighlight(target, LocalSearchScope(psiFile)).forEach { reference ->
+                        val kind = referenceKind(detector, target, reference)
+                        ReferenceRange.getAbsoluteRanges(reference).forEach { range ->
+                            hostRanges(reference.element, range, psiFile).forEach { kindsByRange.putIfAbsent(it, kind) }
+                        }
+                    }
 
-                val document = psiFile.fileDocument
-                kindsByRange.entries
-                    .sortedBy { it.key.startOffset }
-                    .map { DocumentHighlight(it.key.toLspRange(document), it.value) }
+                    val document = psiFile.fileDocument
+                    kindsByRange.entries
+                        .sortedBy { it.key.startOffset }
+                        .map { DocumentHighlight(it.key.toLspRange(document), it.value) }
+                }
             }
         }
     }

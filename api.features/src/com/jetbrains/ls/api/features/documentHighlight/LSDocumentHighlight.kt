@@ -6,10 +6,14 @@ import com.jetbrains.ls.api.features.LSConfiguration
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.DocumentHighlight
 import com.jetbrains.lsp.protocol.DocumentHighlightParams
+import kotlinx.coroutines.withContext
 
 object LSDocumentHighlight {
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun getDocumentHighlights(params: DocumentHighlightParams): List<DocumentHighlight>? {
-        return configuration.entriesFor<LSDocumentHighlightProvider>(params.textDocument).firstNotNullOfOrNull { it.getDocumentHighlights(params) }
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            configuration.entriesFor<LSDocumentHighlightProvider>(params.textDocument).firstNotNullOfOrNull { it.getDocumentHighlights(params) }
+        }
     }
 }
