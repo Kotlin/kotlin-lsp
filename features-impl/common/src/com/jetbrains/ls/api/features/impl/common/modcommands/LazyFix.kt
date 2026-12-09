@@ -2,6 +2,7 @@
 package com.jetbrains.ls.api.features.impl.common.modcommands
 
 import com.intellij.codeInsight.intention.PriorityAction
+import com.intellij.codeInsight.intention.preview.IntentionPreviewInfo
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModCommand
@@ -63,6 +64,12 @@ sealed class LazyFix(
     abstract fun perform(): ModCommandWithContext?
 
     /**
+     * The preview of this fix as the IDE computes it for the Intention popup, or `null` if the fix does not apply anymore.
+     * Must run in a read action.
+     */
+    abstract fun preview(): IntentionPreviewInfo?
+
+    /**
      * [context] re-anchored in the current analysis context, or `null` when its file url no longer resolves.
      *
      * A fix can be performed in an analysis context other than the one that found it. The kept file is not
@@ -87,6 +94,26 @@ sealed class LazyFix(
         private val findsFileAgain: Boolean = false,
     ) : LazyFix(context) {
         override fun perform(): ModCommandWithContext? {
+            val currentContext = availableContext() ?: return null
+            val command = runCatching {
+                action.perform(currentContext)
+            }.getOrHandleException {
+                LOG.warn("Failed to perform mod command action $action", it)
+            } ?: return null
+            return ModCommandWithContext(currentContext, command)
+        }
+
+        override fun preview(): IntentionPreviewInfo? {
+            val currentContext = availableContext() ?: return null
+            return runCatching {
+                action.generatePreview(currentContext)
+            }.getOrHandleException {
+                LOG.warn("Failed to generate the preview of mod command action $action", it)
+            }
+        }
+
+        /** The current context, or `null` if the action does not apply in it. */
+        private fun availableContext(): ActionContext? {
             val currentContext = currentContext(findsFileAgain) ?: return null
             // A null presentation means the same as `false` from IntentionAction#isAvailable, so it is how the
             // action reports that it does not apply anymore. A fix that was available when it was offered may
@@ -96,13 +123,7 @@ sealed class LazyFix(
             }.getOrHandleException {
                 LOG.warn("Failed to get presentation from mod command action $action", it)
             } ?: return null
-
-            val command = runCatching {
-                action.perform(currentContext)
-            }.getOrHandleException {
-                LOG.warn("Failed to perform mod command action $action", it)
-            } ?: return null
-            return ModCommandWithContext(currentContext, command)
+            return currentContext
         }
 
         override fun toString(): String = "OfAction($action)"
@@ -129,6 +150,15 @@ sealed class LazyFix(
                 LOG.warn("Failed to perform mod command quick fix $quickFix", it)
             } ?: return null
             return ModCommandWithContext(context, command)
+        }
+
+        override fun preview(): IntentionPreviewInfo? {
+            if (descriptor.psiElement?.isValid != true) return null
+            return runCatching {
+                quickFix.generatePreview(context.project, descriptor)
+            }.getOrHandleException {
+                LOG.warn("Failed to generate the preview of mod command quick fix $quickFix", it)
+            }
         }
 
         override fun toString(): String = "OfQuickFix($quickFix)"
@@ -251,6 +281,20 @@ suspend fun resolveLazyAction(lazyAction: ModCommandData.LazyAction): LazyAction
     return server.withAnalysisContextAndFileSettings(session.fileUri) {
         withFileAnalysisWrappers(TextDocumentIdentifier(DocumentUri(session.fileUri)), project) {
             readAction { fix.resolve(server) }
+        }
+    }
+}
+
+/**
+ * The preview of [lazyAction], or `null` when the session is gone, the fix does not apply anymore, or its preview has no
+ * [FixPreviewData] form. Nothing is executed.
+ */
+context(server: LSServer)
+suspend fun previewLazyAction(lazyAction: ModCommandData.LazyAction): FixPreviewData? {
+    val (session, fix) = resolveLazyFix(lazyAction) ?: return null
+    return server.withAnalysisContextAndFileSettings(session.fileUri) {
+        withFileAnalysisWrappers(TextDocumentIdentifier(DocumentUri(session.fileUri)), project) {
+            readAction { fix.preview()?.toFixPreviewData() }
         }
     }
 }

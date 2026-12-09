@@ -31,7 +31,7 @@ private val LOG = logger<LSApplyFixCommandDescriptorProvider>()
  */
 object LSApplyFixCommandDescriptorProvider : LSCommandDescriptorProvider {
     override val commandDescriptors: List<LSCommandDescriptor>
-        get() = listOf(commandDescriptor, resolveCommandDescriptor, previewEditOptionsCommandDescriptor)
+        get() = listOf(commandDescriptor, resolveCommandDescriptor, previewEditOptionsCommandDescriptor, previewCommandDescriptor)
 
     /** Set once a command without stamps was logged, so a client that never sends them does not flood the log. */
     private val unstampedCommandLogged = AtomicBoolean()
@@ -86,6 +86,22 @@ object LSApplyFixCommandDescriptorProvider : LSCommandDescriptorProvider {
                 is LazyActionResult.Resolved -> LSP.json.encodeToJsonElement<ModCommandData>(result.data)
                 else -> JsonNull
             }
+        },
+    )
+
+    /**
+     * Computes the preview of a [ModCommandData.LazyAction] as the IDE computes it for the Intention popup, and returns
+     * its [FixPreviewData]. Nothing is executed. A client lists the command in `executeCommandProvider.commands` to know
+     * that the server previews a fix.
+     *
+     * Returns `null` when the fix does not apply anymore or its preview has no [FixPreviewData] form.
+     */
+    val previewCommandDescriptor: LSCommandDescriptor = LSCommandDescriptor(
+        title = LspServerBundle.message("command.preview.mod.command"),
+        name = "previewModCommand",
+        executor = { arguments ->
+            val lazyAction = LSP.json.decodeFromJsonElement<ModCommandData.LazyAction>(arguments[0])
+            previewLazyAction(lazyAction)?.let { LSP.json.encodeToJsonElement<FixPreviewData>(it) } ?: JsonNull
         },
     )
 }
