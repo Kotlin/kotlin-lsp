@@ -111,6 +111,11 @@ export type EditOptionsParams = {
   components: OptionComponent[];
   values: Record<string, unknown>;
   errors?: Record<string, string>;
+  /**
+   * The message of each string that the server rejects, by `bindId` of a string list or a table column. The form marks
+   * each cell that holds such a string. `errors` holds the first of these messages too.
+   */
+  valueErrors?: Record<string, Record<string, string>>;
   okLabel: string;
   cancelLabel: string;
   addLabel: string;
@@ -475,15 +480,28 @@ class FormRenderer {
    * stays at the place of its column in the row, because the script reads the cells of a row in their order.
    */
   private tableCell(column: TableColumn, cell: string | null): string {
-    if (!column.detail) {
-      return cell === null
-        ? '<span class="no-cell"></span>'
-        : `<input type="text" value="${escapeHtml(cell)}">`;
+    if (cell === null) {
+      return column.detail
+        ? '<span class="no-cell" hidden></span>'
+        : '<span class="no-cell"></span>';
     }
-    if (cell === null) return '<span class="no-cell" hidden></span>';
 
+    const message = this.valueError(column.bindId, cell);
+    const classes = [column.detail ? 'detail' : '', message !== undefined ? 'invalid' : ''].filter(
+      (name) => name !== '',
+    );
+    const classAttribute = classes.length > 0 ? ` class="${classes.join(' ')}"` : '';
+    const invalid =
+      message !== undefined ? ` title="${escapeHtml(message)}" aria-invalid="true"` : '';
     const name = escapeHtml(column.name);
-    return `<input type="text" class="detail" value="${escapeHtml(cell)}" placeholder="${name}" aria-label="${name}">`;
+    const detail = column.detail ? ` placeholder="${name}" aria-label="${name}"` : '';
+    return `<input type="text"${classAttribute} value="${escapeHtml(cell)}"${detail}${invalid}>`;
+  }
+
+  /** The message of the server for [value] in the list of [bindId], or `undefined` when the server accepts it. */
+  private valueError(bindId: string, value: string): string | undefined {
+    const messages = this.params.valueErrors?.[bindId];
+    return messages !== undefined && Object.hasOwn(messages, value) ? messages[value] : undefined;
   }
 
   /**
@@ -814,6 +832,14 @@ const FORM_SCRIPT = `
 
   form.addEventListener('change', (event) => {
     if (event.target.type === 'checkbox' || event.target.type === 'radio') updateEnabled();
+  });
+  // The server rejected the old value of a marked cell. The cell keeps no mark for a value that the user changed.
+  form.addEventListener('input', (event) => {
+    const cell = event.target;
+    if (!cell.matches('.table-row input.invalid')) return;
+    cell.classList.remove('invalid');
+    cell.removeAttribute('title');
+    cell.removeAttribute('aria-invalid');
   });
   form.addEventListener('click', (event) => {
     const target = event.target;

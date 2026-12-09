@@ -126,6 +126,42 @@ test('shows the message of a value which is not valid', () => {
   assert.match(html, /<div class="error">Wrong &lt;value&gt;<\/div>/);
 });
 
+test('marks each cell of a string list or a table that holds a string which the server rejects', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        { kind: 'stringList', bindId: 'names', label: 'Names:' },
+        {
+          kind: 'table',
+          label: 'Pairs',
+          columns: [
+            { bindId: 'keys', name: 'Key' },
+            { bindId: 'details', name: 'Detail', detail: true },
+          ],
+        },
+      ],
+      values: { names: ['good', 'bad', 'constructor'], keys: ['k'], details: ['d'] },
+      errors: { names: 'Not <a> name', details: 'Not a detail' },
+      valueErrors: { names: { bad: 'Not <a> name' }, details: { d: 'Not a detail' } },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(html, /<input type="text" value="good">/);
+  assert.match(
+    html,
+    /<input type="text" class="invalid" value="bad" title="Not &lt;a&gt; name" aria-invalid="true">/,
+  );
+  // A string that is a key of every object is not a rejected string.
+  assert.match(html, /<input type="text" value="constructor">/);
+  assert.match(html, /<input type="text" value="k">/);
+  assert.match(
+    html,
+    /<input type="text" class="detail invalid" value="d" placeholder="Detail" aria-label="Detail" title="Not a detail" aria-invalid="true">/,
+  );
+  assert.match(html, /<div class="error">Not &lt;a&gt; name<\/div>/);
+});
+
 test('escapes the text of the server and keeps the HTML of a description', () => {
   const html = renderEditOptionsHtml(
     params({

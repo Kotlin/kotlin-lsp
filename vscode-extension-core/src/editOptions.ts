@@ -27,7 +27,8 @@ const editOptionsRequest = new RequestType<EditOptionsParams, EditOptionsResult,
  * nothing.
  *
  * The answer must always be a result. A closed panel answers a cancel, and so does a stopped client. When a value is
- * not valid, the server sends the request again with the values of the user and the messages.
+ * not valid, the server sends the request again with the values of the user and the messages. In a string list or a
+ * table, the form also marks each cell that holds a string which the server rejects.
  *
  * A form can have a preview. When the user changes a value, the `previewEditOptions` command of the server answers
  * the text of the preview for the new values.

@@ -287,6 +287,10 @@ data class EditOptionsPreview(val label: String, val text: String)
  * [errors] holds a message by `bindId`. The server sends it again with the [values] of the user when a value is not
  * valid, so the user can correct it.
  *
+ * [valueErrors] holds, by `bindId` of a string, a string list or a table column, the message of each string that
+ * the validator of the control rejects. A client can mark each rejected string, for example a line of a list.
+ * [errors] holds the first of these messages too, for a client that shows one message for each control.
+ *
  * [preview] is the preview of the form for [values], see [EditOptionsForm.preview]. Only a form with a preview has
  * a [sessionId]: it names the form in [previewEditOptionsCommandDescriptor].
  */
@@ -296,6 +300,7 @@ data class EditOptionsParams(
     val components: List<OptionComponentData>,
     val values: Map<String, JsonElement>,
     val errors: Map<String, String> = emptyMap(),
+    val valueErrors: Map<String, Map<String, String>> = emptyMap(),
     val okLabel: String,
     val cancelLabel: String,
     val addLabel: String,
@@ -354,11 +359,12 @@ class EditOptionsSession(
         val container = command.containerSupplier.get()
         val controller = container.optionController
         val errors = LinkedHashMap<String, String>()
+        val valueErrors = LinkedHashMap<String, Map<String, String>>()
         OptionValueWriter(controller, values, errors).write(container.optionsPane.components)
         if (errors.isEmpty()) {
-            OptionValidator(controller, currentContext, errors).validate(container.optionsPane.components, enabled = true)
+            OptionValidator(controller, currentContext, errors, valueErrors).validate(container.optionsPane.components, enabled = true)
         }
-        if (errors.isNotEmpty()) return EditOptionsOutcome.Invalid(errors)
+        if (errors.isNotEmpty()) return EditOptionsOutcome.Invalid(errors, valueErrors)
         val next = runCatching {
             command.nextCommand.apply(container)
         }.getOrHandleException {
@@ -385,8 +391,8 @@ sealed interface EditOptionsOutcome {
     /** The next command, converted for the client. */
     data class Ready(val data: ModCommandData) : EditOptionsOutcome
 
-    /** Some values are not valid. [errors] holds a message by `bindId`. */
-    data class Invalid(val errors: Map<String, String>) : EditOptionsOutcome
+    /** Some values are not valid. [errors] and [valueErrors] are the fields of [EditOptionsParams] with the same names. */
+    data class Invalid(val errors: Map<String, String>, val valueErrors: Map<String, Map<String, String>> = emptyMap()) : EditOptionsOutcome
 
     /** The command does not apply anymore. */
     data object NotAvailable : EditOptionsOutcome
@@ -447,6 +453,7 @@ internal suspend fun executeEditOptions(
     }
     var values = command.values
     var errors = emptyMap<String, String>()
+    var valueErrors = emptyMap<String, Map<String, String>>()
     while (true) {
         val preview = findSession(command.sessionId)?.let { session -> readAction { session.preview(values) } }
         val result = client.request(
@@ -456,6 +463,7 @@ internal suspend fun executeEditOptions(
                 components = command.components,
                 values = values,
                 errors = errors,
+                valueErrors = valueErrors,
                 okLabel = LspServerBundle.message("edit.options.action.ok"),
                 cancelLabel = LspServerBundle.message("edit.options.action.cancel"),
                 addLabel = LspServerBundle.message("edit.options.action.add"),
@@ -471,6 +479,7 @@ internal suspend fun executeEditOptions(
             is EditOptionsOutcome.Invalid -> {
                 values = values + answered
                 errors = outcome.errors
+                valueErrors = outcome.valueErrors
             }
             EditOptionsOutcome.NotAvailable -> {
                 client.showError(LspServerBundle.message("error.action.not.available"))
@@ -786,13 +795,14 @@ private class OptionValueWriter(
 
 /**
  * Runs the [StringValidator] of each string control and the validator of each [OptMultiSelector], and puts the first
- * message of each control into [errors].
+ * message of each control into [errors]. The message of each rejected string of a string control goes into [valueErrors].
  * A control which a clear checkbox or radio button disables is not validated, because the user cannot edit it.
  */
 private class OptionValidator(
     private val controller: OptionController,
     private val context: ActionContext,
     private val errors: MutableMap<String, String>,
+    private val valueErrors: MutableMap<String, Map<String, String>>,
 ) {
     fun validate(components: List<OptRegularComponent>, enabled: Boolean) {
         for (component in components) validate(component, enabled)
@@ -830,13 +840,17 @@ private class OptionValidator(
 
     private fun check(bindId: String, validator: StringValidator?, strings: List<*>?) {
         if (validator == null || strings == null) return
-        val message = strings.firstNotNullOfOrNull { string ->
-            runCatching {
-                validator.getErrorMessage(context.project, string?.toString() ?: "")
+        val messages = LinkedHashMap<String, String>()
+        for (string in strings.map { it?.toString() ?: "" }.distinct()) {
+            val message = runCatching {
+                validator.getErrorMessage(context.project, string)
             }.getOrHandleException {
                 LOG.warn("The validator ${validator.validatorId()} failed", it)
             }
+            if (message != null) messages[string] = message
         }
-        if (message != null) errors[bindId] = message
+        val first = messages.values.firstOrNull() ?: return
+        errors[bindId] = first
+        valueErrors[bindId] = messages
     }
 }
