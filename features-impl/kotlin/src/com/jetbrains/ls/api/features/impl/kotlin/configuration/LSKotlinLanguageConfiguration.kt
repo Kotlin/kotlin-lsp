@@ -37,6 +37,7 @@ import com.jetbrains.ls.api.features.impl.common.inspectCode.LSCommonBatchInspec
 import com.jetbrains.ls.api.features.impl.common.references.LSCommonReferencesProvider
 import com.jetbrains.ls.api.features.impl.common.relatedTests.LSCommonRelatedTestsProvider
 import com.jetbrains.ls.api.features.impl.common.safeDelete.LSCommonSafeDeleteProvider
+import com.jetbrains.ls.api.features.impl.common.selectionRange.LSCommonSelectionRangeProvider
 import com.jetbrains.ls.api.features.impl.common.surroundWith.LSSurroundWithCodeActionProvider
 import com.jetbrains.ls.api.features.impl.common.typeDefinition.LSCommonTypeDefinitionProvider
 import com.jetbrains.ls.api.features.impl.javaBase.LSJavaPackageDefinitionProvider
@@ -142,6 +143,7 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
                 else -> FoldingRangeKind.Region
             }
         },
+        LSCommonSelectionRangeProvider(setOf(LSKotlinLanguage)),
         LSKotlinTypeHierarchyProvider,
         LSKotlinSuperDeclarationsProvider,
         LSKotlinInheritedMembersProvider,
