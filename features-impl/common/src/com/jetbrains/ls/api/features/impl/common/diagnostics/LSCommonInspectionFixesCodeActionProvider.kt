@@ -22,6 +22,7 @@ import com.jetbrains.lsp.protocol.CodeActionKind
 import com.jetbrains.lsp.protocol.CodeActionParams
 import com.jetbrains.lsp.protocol.Diagnostic
 import com.jetbrains.lsp.protocol.LSP
+import com.jetbrains.lsp.protocol.Range
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.encodeToJsonElement
@@ -54,9 +55,10 @@ class LSCommonInspectionFixesCodeActionProvider(
             server.withAnalysisContext {
                 readAction {
                     val fileUrl = params.textDocument.findVirtualFile()?.url
-                    liveDiagnostics.flatMap { data ->
-                        data.data.fixes.map { quickFix -> quickFix.toCodeAction(fileUrl, data.diagnostic) }
-                    }
+                    liveDiagnostics
+                        .map { data -> data.diagnostic to data.data.fixes }
+                        .withoutFixesOfOuterDiagnostics()
+                        .map { (diagnostic, quickFix) -> quickFix.toCodeAction(fileUrl, diagnostic) }
                 }
             }.forEach { codeAction -> emit(codeAction) }
         }
@@ -95,14 +97,15 @@ class LSCommonInspectionFixesCodeActionProvider(
                 // The fixes were stamped in this context, when they were computed, so the stamps match their text.
                 readAction {
                     val fileUrl = psiFile.virtualFile?.url
-                    diagnostics.flatMap { diagnostic ->
-                        val problem = problems.firstOrNull {
-                            it.code == diagnostic.code && it.range == diagnostic.range && it.message == diagnostic.message
-                        } ?: return@flatMap emptyList()
-                        problem.diagnosticData<SimpleDiagnosticData>()?.fixes.orEmpty().map { quickFix ->
-                            quickFix.toCodeAction(fileUrl, diagnostic)
+                    diagnostics
+                        .map { diagnostic ->
+                            val problem = problems.firstOrNull {
+                                it.code == diagnostic.code && it.range == diagnostic.range && it.message == diagnostic.message
+                            }
+                            diagnostic to problem?.diagnosticData<SimpleDiagnosticData>()?.fixes.orEmpty()
                         }
-                    }
+                        .withoutFixesOfOuterDiagnostics()
+                        .map { (diagnostic, quickFix) -> quickFix.toCodeAction(fileUrl, diagnostic) }
                 }
             }
         }
@@ -118,3 +121,24 @@ class LSCommonInspectionFixesCodeActionProvider(
     private fun SimpleDiagnosticQuickfixData.toCodeAction(fileUrl: String?, diagnostic: Diagnostic): CodeAction =
         applyFixCodeAction(name, CodeActionKind.QuickFix, modCommandData, listingStamps(fileUrl), diagnostic)
 }
+
+/**
+ * The fixes of [this] diagnostics, each with its diagnostic, without a fix that an outer diagnostic of the same
+ * inspection has with the same name.
+ *
+ * Two warnings of one inspection can cover the caret, such as a condition that is always false and a part of it.
+ * The IDE then shows each fix name once, with the fix of the outer warning (see `CachedIntentions`).
+ * The outer diagnostic has the range that contains the other range.
+ * Of two diagnostics with the same range, the first one is the outer one.
+ */
+internal fun List<Pair<Diagnostic, List<SimpleDiagnosticQuickfixData>>>.withoutFixesOfOuterDiagnostics(): List<Pair<Diagnostic, SimpleDiagnosticQuickfixData>> =
+    flatMapIndexed { index, (diagnostic, fixes) ->
+        val outerFixNames = filterIndexed { outerIndex, (outer, _) ->
+            outerIndex != index && outer.code == diagnostic.code && outer.range.encloses(diagnostic.range, sameRange = outerIndex < index)
+        }.flatMapTo(HashSet()) { (_, outerFixes) -> outerFixes.map { fix -> fix.name } }
+        fixes.filter { fix -> fix.name !in outerFixNames }.map { fix -> diagnostic to fix }
+    }
+
+/** Whether [this] range contains [other]. [sameRange] is the answer when the ranges are equal. */
+private fun Range.encloses(other: Range, sameRange: Boolean): Boolean =
+    if (this == other) sameRange else other.start in this && other.end in this
