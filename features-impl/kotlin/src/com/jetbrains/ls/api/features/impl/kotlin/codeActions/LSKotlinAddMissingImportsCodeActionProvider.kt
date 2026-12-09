@@ -19,6 +19,7 @@ import com.jetbrains.lsp.protocol.TextEdit
 import kotlinx.serialization.KSerializer
 import org.jetbrains.annotations.Nls
 import org.jetbrains.kotlin.idea.k2.codeinsight.fixes.imprt.addMissingImports
+import org.jetbrains.kotlin.idea.k2.codeinsight.fixes.imprt.hasMissingNames
 import org.jetbrains.kotlin.psi.KtFile
 
 /**
@@ -35,7 +36,8 @@ internal object LSKotlinAddMissingImportsCodeActionProvider : LSSimpleCodeAction
 
     context(server: LSServer, analysisContext: LSAnalysisContext)
     override fun getData(file: VirtualFile, params: CodeActionParams): NoData? {
-        if (file.findPsiFile(project) !is KtFile) return null
+        val ktFile = file.findPsiFile(project) as? KtFile ?: return null
+        if (!hasMissingNames(ktFile)) return null
         return NoData
     }
 
