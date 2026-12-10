@@ -34,6 +34,7 @@ import com.jetbrains.ls.api.features.impl.common.modcommands.applyFixCodeAction
 import com.jetbrains.ls.api.features.impl.common.modcommands.stamps
 import com.jetbrains.ls.api.features.impl.common.modcommands.toModCommandFixes
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
@@ -63,14 +64,16 @@ class LSSurroundWithCodeActionProvider(
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getCodeActions(params: CodeActionParams): Flow<CodeAction> = flow {
         val codeActions = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            readAction {
-                val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
-                val document = virtualFile.findDocument() ?: return@readAction emptyList()
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
-                val range = params.range.toTextRange(document)
-                val actionContext = ActionContext(project, psiFile, range.startOffset, selectionOf(params, range), null)
-                StartSurroundWithAction(isTargetAtCaret).toModCommandFixes(actionContext).map { (name, data) ->
-                    applyFixCodeAction(name, SurroundWithActionKind, data, data.stamps(virtualFile.url))
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
+                    val document = virtualFile.findDocument() ?: return@readAction emptyList()
+                    val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
+                    val range = params.range.toTextRange(document)
+                    val actionContext = ActionContext(project, psiFile, range.startOffset, selectionOf(params, range), null)
+                    StartSurroundWithAction(isTargetAtCaret).toModCommandFixes(actionContext).map { (name, data) ->
+                        applyFixCodeAction(name, SurroundWithActionKind, data, data.stamps(virtualFile.url))
+                    }
                 }
             }
         }
