@@ -43,6 +43,7 @@ import com.jetbrains.ls.api.features.impl.common.modcommands.hasEditOptionsForm
 import com.jetbrains.ls.api.features.impl.common.modcommands.stamps
 import com.jetbrains.ls.api.features.impl.common.modcommands.toModCommandFixes
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
@@ -105,31 +106,33 @@ class LSCommonInspectionOptionsCodeActionProvider(
         val importInspectionProfile = server.config.importInspectionProfile
         val clientSupportsEditOptions = server.config.clientSupportsEditOptions
         server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            readAction {
-                val profileFile = if (importInspectionProfile) inspectionProfileFile() else null
-                val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
-                val document = virtualFile.findDocument() ?: return@readAction emptyList()
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
-                // The same tools the diagnostic provider runs, by the id it reports as the diagnostic code.
-                val liveTools = if (live.isEmpty()) emptyList() else
-                    LSInspections.getLocalInspections(
-                        psiFile, inspectionProfilePatcher, importInspectionProfile = importInspectionProfile,
-                    ) +
-                    LSInspections.getSharedLocalInspectionsFromGlobalTools(
-                        psiFile, psiFile.language, inspectionProfilePatcher, importInspectionProfile = importInspectionProfile,
-                    )
-                val tools = (liveTools + batchTools(psiFile, batchIds, importInspectionProfile)).associateBy { it.tool.id }
-                diagnostics.flatMap { diagnostic ->
-                    val tool = tools[diagnostic.code?.value?.content] ?: return@flatMap emptyList()
-                    val offset = document.offsetByPosition(diagnostic.range.start)
-                    val element = psiFile.findElementAt(offset) ?: return@flatMap emptyList()
-                    val context = ActionContext(psiFile.project, psiFile, offset, TextRange(offset, offset), element)
-                    val options = suppressionActions(tool.tool, element) +
-                                  editOptionsAction(tool, psiFile, profileFile, clientSupportsEditOptions) +
-                                  disableAction(tool, profileFile)
-                    val action = InspectionOptionsAction(tool.displayName, options)
-                    action.toModCommandFixes(context).map { fix ->
-                        applyFixCodeAction(fix.name, inspectionOptionsKind, fix.data, fix.data.stamps(virtualFile.url), diagnostic)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val profileFile = if (importInspectionProfile) inspectionProfileFile() else null
+                    val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
+                    val document = virtualFile.findDocument() ?: return@readAction emptyList()
+                    val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
+                    // The same tools the diagnostic provider runs, by the id it reports as the diagnostic code.
+                    val liveTools = if (live.isEmpty()) emptyList() else
+                        LSInspections.getLocalInspections(
+                            psiFile, inspectionProfilePatcher, importInspectionProfile = importInspectionProfile,
+                        ) +
+                        LSInspections.getSharedLocalInspectionsFromGlobalTools(
+                            psiFile, psiFile.language, inspectionProfilePatcher, importInspectionProfile = importInspectionProfile,
+                        )
+                    val tools = (liveTools + batchTools(psiFile, batchIds, importInspectionProfile)).associateBy { it.tool.id }
+                    diagnostics.flatMap { diagnostic ->
+                        val tool = tools[diagnostic.code?.value?.content] ?: return@flatMap emptyList()
+                        val offset = document.offsetByPosition(diagnostic.range.start)
+                        val element = psiFile.findElementAt(offset) ?: return@flatMap emptyList()
+                        val context = ActionContext(psiFile.project, psiFile, offset, TextRange(offset, offset), element)
+                        val options = suppressionActions(tool.tool, element) +
+                                      editOptionsAction(tool, psiFile, profileFile, clientSupportsEditOptions) +
+                                      disableAction(tool, profileFile)
+                        val action = InspectionOptionsAction(tool.displayName, options)
+                        action.toModCommandFixes(context).map { fix ->
+                            applyFixCodeAction(fix.name, inspectionOptionsKind, fix.data, fix.data.stamps(virtualFile.url), diagnostic)
+                        }
                     }
                 }
             }

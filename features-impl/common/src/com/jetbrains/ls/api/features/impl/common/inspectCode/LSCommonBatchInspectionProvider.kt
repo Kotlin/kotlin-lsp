@@ -20,7 +20,10 @@ import com.jetbrains.ls.api.features.inspectCode.LSBatchFileResult
 import com.jetbrains.ls.api.features.inspectCode.LSBatchInspection
 import com.jetbrains.ls.api.features.inspectCode.LSBatchInspectionProvider
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
+import com.jetbrains.lsp.protocol.DocumentUri
 import com.jetbrains.lsp.protocol.LSP
+import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import com.jetbrains.lsp.protocol.URI
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,17 +68,19 @@ class LSCommonBatchInspectionProvider(
                 virtualFile.findPsiFile(project)?.takeIf { ProblemHighlightFilter.shouldProcessFileInBatch(it) }
             } ?: return@withAnalysisContextAndFileSettings LSBatchFileResult.SKIPPED
             val document = readAction { psiFile.fileDocument }
-            val diagnostics = LSInspections.runInspectionsOn(
-                psiFile = psiFile,
-                language = psiFile.language,
-                toLspRange = { it.toLspRange(document) },
-                onTheFly = false,
-                inspectionProfilePatcher = inspectionProfilePatcher,
-                importInspectionProfile = importInspectionProfile,
-                diagnosticDataFactory = { _, _ -> batchData },
-                inspectionIds = inspectionIds,
-                dispatcher = LSInspections.batchInspectionsDispatcher,
-            )
+            val diagnostics = withFileAnalysisWrappers(TextDocumentIdentifier(DocumentUri(uri)), project) {
+                LSInspections.runInspectionsOn(
+                    psiFile = psiFile,
+                    language = psiFile.language,
+                    toLspRange = { it.toLspRange(document) },
+                    onTheFly = false,
+                    inspectionProfilePatcher = inspectionProfilePatcher,
+                    importInspectionProfile = importInspectionProfile,
+                    diagnosticDataFactory = { _, _ -> batchData },
+                    inspectionIds = inspectionIds,
+                    dispatcher = LSInspections.batchInspectionsDispatcher,
+                )
+            }
             LSBatchFileResult(diagnostics)
         }
     }
