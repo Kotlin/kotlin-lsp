@@ -108,6 +108,17 @@ suspend fun <T> withAllFileAnalysisWrappers(project: Project, body: suspend () -
     return withWrappers(wrappers, project, body)
 }
 
+/**
+ * Runs [body], the analysis of the files of [languages] in [project], in each [LSFileAnalysisWrapper] of these languages.
+ * An injected fragment is such a file: its language can differ from the language of the host document. The
+ * [LSConfiguration] of the coroutine context gives the wrappers. With no wrapper, it only runs [body].
+ */
+suspend fun <T> withLanguageAnalysisWrappers(languages: Collection<LSLanguage>, project: Project, body: suspend () -> T): T {
+    val configuration = currentCoroutineContext()[LSConfiguration]
+    val wrappers = configuration?.let { languages.flatMap { language -> it.entriesFor<LSFileAnalysisWrapper>(language) }.distinct() }.orEmpty()
+    return withWrappers(wrappers, project, body)
+}
+
 private suspend fun <T> withWrappers(wrappers: List<LSFileAnalysisWrapper>, project: Project, body: suspend () -> T): T {
     val wrapped = wrappers.foldRight(body) { wrapper, inner -> { wrapper.wrapAnalysis(project, inner) } }
     return wrapped()

@@ -9,6 +9,7 @@ import com.intellij.psi.PsiFile
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Range
 import com.jetbrains.lsp.protocol.SemanticTokensParams
@@ -52,12 +53,14 @@ abstract class LSSemanticTokensProviderBase : LSSemanticTokensProvider {
     context(server: LSServer)
     private suspend fun getTokens(textDocument: TextDocumentIdentifier, range: Range?): List<LSSemanticTokenWithRange> {
         return server.withAnalysisContext {
-            readAction {
-                val virtualFile = textDocument.findVirtualFile() ?: return@readAction emptyList()
-                val psiFile = virtualFile.findPsiFile(project)
-                if (psiFile == null) return@readAction emptyList()
-                val document = virtualFile.findDocument() ?: return@readAction emptyList()
-                getSemanticTokens(psiFile, document, range)
+            withFileAnalysisWrappers(textDocument, project) {
+                readAction {
+                    val virtualFile = textDocument.findVirtualFile() ?: return@readAction emptyList()
+                    val psiFile = virtualFile.findPsiFile(project)
+                    if (psiFile == null) return@readAction emptyList()
+                    val document = virtualFile.findDocument() ?: return@readAction emptyList()
+                    getSemanticTokens(psiFile, document, range)
+                }
             }
         }
     }

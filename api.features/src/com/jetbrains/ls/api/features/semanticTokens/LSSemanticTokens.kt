@@ -16,7 +16,10 @@ import com.jetbrains.ls.api.core.util.toLspRange
 import com.jetbrains.ls.api.core.util.toTextRange
 import com.jetbrains.ls.api.features.LSConfiguration
 import com.jetbrains.ls.api.features.LSConfigurationEntry
+import com.jetbrains.ls.api.features.LSFileAnalysisWrapper
+import com.jetbrains.ls.api.features.language.LSLanguage
 import com.jetbrains.ls.api.features.semanticTokens.encoding.SemanticTokensEncoder
+import com.jetbrains.ls.api.features.withLanguageAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Range
 import com.jetbrains.lsp.protocol.SemanticTokens
@@ -27,27 +30,29 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 
 // TODO LSP-236 send partial results here
+/** A request runs with the configuration in its coroutine context, so that a provider finds the file analysis wrappers. */
 object LSSemanticTokens {
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun semanticTokensFull(params: SemanticTokensParams): SemanticTokens {
+    suspend fun semanticTokensFull(params: SemanticTokensParams): SemanticTokens = withContext(configuration) {
         val providers = configuration.entriesFor<LSSemanticTokensProvider>(params.textDocument)
         val hostTokens = providers.flatMap { it.full(params) }
         val result = withInjectedTokens(params.textDocument, hostTokens, range = null)
         val registry = createRegistry()
         val encoded = SemanticTokensEncoder.encode(result, registry)
-        return SemanticTokens(resultId = null, data = encoded)
+        SemanticTokens(resultId = null, data = encoded)
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun semanticTokensRange(params: SemanticTokensRangeParams): SemanticTokens {
+    suspend fun semanticTokensRange(params: SemanticTokensRangeParams): SemanticTokens = withContext(configuration) {
         val providers = configuration.entriesFor<LSSemanticTokensProvider>(params.textDocument)
         val hostTokens = providers.flatMap { it.range(params) }
         val result = withInjectedTokens(params.textDocument, hostTokens, params.range)
         val registry = createRegistry()
         val encoded = SemanticTokensEncoder.encode(result, registry)
-        return SemanticTokens(resultId = null, data = encoded)
+        SemanticTokens(resultId = null, data = encoded)
     }
 
     context(configuration: LSConfiguration)
@@ -93,7 +98,9 @@ object LSSemanticTokens {
 
     /**
      * Adds the tokens of the injections that intersect [range] (`null` is the whole file) at their host positions, and drops the
-     * [hostTokens] that overlap the host ranges of an injection that has tokens.
+     * [hostTokens] that overlap the host ranges of an injection that has tokens. A provider of an injected language can need
+     * the analysis scope of that language, such as the TSKotlin request of TypeScript, so the tokens of the injections come
+     * in the [LSFileAnalysisWrapper] entries of the languages that have a provider.
      */
     context(server: LSServer, configuration: LSConfiguration)
     private suspend fun withInjectedTokens(
@@ -103,23 +110,51 @@ object LSSemanticTokens {
     ): List<LSSemanticTokenWithRange> {
         val job = currentCoroutineContext().job
         return server.withAnalysisContext {
-            readAction {
-                val virtualFile = textDocument.findVirtualFile() ?: return@readAction hostTokens
-                val hostFile = virtualFile.findPsiFile(project) ?: return@readAction hostTokens
-                val hostDocument = virtualFile.findDocument() ?: return@readAction hostTokens
+            val injections = readAction {
+                val virtualFile = textDocument.findVirtualFile() ?: return@readAction null
+                val hostFile = virtualFile.findPsiFile(project) ?: return@readAction null
+                val hostDocument = virtualFile.findDocument() ?: return@readAction null
                 val requestRange = range?.toTextRange(hostDocument)
-                val fallbacks = injectedTokensFallbacks()
-                val injections = lsCollectInjectedFiles(hostFile, job, requestRange).mapNotNull { injected ->
-                    injectedTokensAtHost(injected, hostDocument, requestRange, fallbacks, job)
+                val files = lsCollectInjectedFiles(hostFile, job, requestRange)
+                val languages = files.mapNotNullTo(LinkedHashSet()) { injected ->
+                    configuration.languageFor(injected.psiFile.language)
+                        ?.takeIf { configuration.entriesFor<LSSemanticTokensProviderBase>(it).isNotEmpty() }
                 }
-                if (injections.isEmpty()) return@readAction hostTokens
-                val injectedHostRanges = mergeOverlapping(injections.flatMap { it.hostRanges })
-                val keptHostTokens = hostTokens.filter { token ->
-                    !intersectsStrictAny(injectedHostRanges, token.range.toTextRange(hostDocument))
-                }
-                keptHostTokens + injections.flatMap { it.tokens }
+                Injections(hostDocument, requestRange, files, languages)
+            }
+            if (injections == null || injections.files.isEmpty()) return@withAnalysisContext hostTokens
+            withLanguageAnalysisWrappers(injections.languages, project) {
+                readAction { withInjectedTokens(injections, hostTokens, job) }
             }
         }
+    }
+
+    /** The injected files of a host document that intersect [requestRange], and the languages of them that have a provider. */
+    private class Injections(
+        val hostDocument: Document,
+        val requestRange: TextRange?,
+        val files: List<LSInjectedFile>,
+        val languages: Set<LSLanguage>,
+    )
+
+    /** Requires read access; checks [job]. */
+    context(server: LSServer, configuration: LSConfiguration)
+    private fun withInjectedTokens(
+        injections: Injections,
+        hostTokens: List<LSSemanticTokenWithRange>,
+        job: Job,
+    ): List<LSSemanticTokenWithRange> {
+        val hostDocument = injections.hostDocument
+        val fallbacks = injectedTokensFallbacks()
+        val tokensAtHost = injections.files.mapNotNull { injected ->
+            injectedTokensAtHost(injected, hostDocument, injections.requestRange, fallbacks, job)
+        }
+        if (tokensAtHost.isEmpty()) return hostTokens
+        val injectedHostRanges = mergeOverlapping(tokensAtHost.flatMap { it.hostRanges })
+        val keptHostTokens = hostTokens.filter { token ->
+            !intersectsStrictAny(injectedHostRanges, token.range.toTextRange(hostDocument))
+        }
+        return keptHostTokens + tokensAtHost.flatMap { it.tokens }
     }
 
     private class InjectedTokensAtHost(val hostRanges: List<TextRange>, val tokens: List<LSSemanticTokenWithRange>)
@@ -135,7 +170,7 @@ object LSSemanticTokens {
     ): InjectedTokensAtHost? {
         job.ensureActive()
         val window = injected.documentWindow
-        if (!window.isValid) return null
+        if (!window.isValid || !injected.psiFile.isValid) return null
         val hostRanges = window.hostRanges.map { TextRange.create(it) }.filter { !it.isEmpty }
         if (requestRange != null && hostRanges.none { it.intersectsStrict(requestRange) }) return null
         val tokens = injectedFileTokens(injected, fallbacks, job).flatMap { token ->
