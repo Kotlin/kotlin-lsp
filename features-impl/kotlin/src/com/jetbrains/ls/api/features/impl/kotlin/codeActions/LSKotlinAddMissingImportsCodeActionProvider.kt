@@ -44,7 +44,7 @@ internal object LSKotlinAddMissingImportsCodeActionProvider : LSSimpleCodeAction
     context(server: LSServer, analysisContext: LSAnalysisContext)
     override fun execute(file: VirtualFile, data: NoData): List<TextEdit> {
         val ktFile = file.findPsiFile(project) as? KtFile ?: return emptyList()
-        val command = addMissingImports(ktFile, takeBestCandidate = false, optimize = true).command
+        val command = addMissingImports(ktFile, takeBestCandidate = false, optimize = false).command
         val update = command.unpack().filterIsInstance<ModUpdateFileText>().firstOrNull() ?: return emptyList()
         return TextEditsComputer.computeTextEdits(update.oldText, update.newText)
     }
