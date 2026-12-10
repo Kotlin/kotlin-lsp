@@ -324,7 +324,8 @@ object ModCompletionCommandConverter {
    * the choices are performed against the document as it is then. That document still has to be the one those
    * choices were computed against, which is the file *without* the typed prefix — performing a completion item
    * assumes the insertion removed it, which is why [split] starts from a `removePrefix` edit. Nothing else deletes
-   * it here, so the main edit does.
+   * it here, so the main edit does. [prefixStart] is the start of the whole key: for a postfix template it is the
+   * dot, since a choice that is never picked cannot remove the dot either.
    */
   fun deferred(document: Document, prefixStart: Int, caret: Int, command: ModCommand): Edits {
     val range = Range(document.positionByOffset(prefixStart), document.positionByOffset(caret))

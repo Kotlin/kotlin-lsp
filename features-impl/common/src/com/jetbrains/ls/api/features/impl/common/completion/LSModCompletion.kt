@@ -4,6 +4,7 @@ package com.jetbrains.ls.api.features.impl.common.completion
 import com.intellij.codeInsight.completion.CompletionType
 import com.intellij.codeInsight.completion.CompletionUtil
 import com.intellij.codeInsight.completion.LightModCompletionServiceImpl
+import com.intellij.codeInsight.template.postfix.templates.PostfixTemplate
 import com.intellij.lang.Language
 import com.intellij.lang.injection.InjectedLanguageManager
 import com.intellij.modcommand.ActionContext
@@ -32,6 +33,7 @@ import com.jetbrains.ls.api.core.util.positionByOffset
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.completion.LSCompletion
 import com.jetbrains.ls.api.features.completion.LSCompletionItemKindProvider
+import com.jetbrains.ls.api.features.impl.common.completion.LSModCompletion.MAX_TO_SEND
 import com.jetbrains.ls.api.features.impl.common.modcommands.LSApplyFixCommandDescriptorProvider
 import com.jetbrains.lsp.protocol.Command
 import com.jetbrains.lsp.protocol.CompletionItem
@@ -191,9 +193,6 @@ object LSModCompletion {
         val position = host.caret
         val prefixStart = host.prefixStart
         val actionContext = ActionContext(project, psiFile, position, TextRange.create(prefixStart, position), null)
-        // The document a deferred command will be performed against: the item's own edit has removed the typed
-        // prefix by then, so the caret sits where the prefix started.
-        val deferredContext = actionContext.withOffset(prefixStart).withSelection(TextRange.create(prefixStart, prefixStart))
 
         StubTextInconsistencyException.checkStubTextConsistency(psiFile)
 
@@ -228,11 +227,15 @@ object LSModCompletion {
                 val allEdits = mList.subList(0, sentCount)
                     .flatMapIndexed { i, item: ModCompletionItem ->
                         val originalCommand = item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT)
+                        // The document a deferred command will be performed against: the item's own edit has removed
+                        // the key by then, so the caret sits where the key started.
+                        val keyStart = findKeyStart(document, prefixStart, item)
+                        val deferredContext = actionContext.withOffset(keyStart).withSelection(TextRange.create(keyStart, keyStart))
                         ModCompletionCommandConverter
                             .unwrapChoices(originalCommand, actionContext, deferredContext, MAX_CHOICES_PER_ITEM)
                             .mapNotNull { (command, labelSuffix, deferredEntirely) ->
                                 val edits =
-                                    (if (deferredEntirely) ModCompletionCommandConverter.deferred(document, prefixStart, position, command)
+                                    (if (deferredEntirely) ModCompletionCommandConverter.deferred(document, keyStart, position, command)
                                      else ModCompletionCommandConverter.split(psiFile, prefixStart, position, command))
                                         .keepingPrefixBeforeFragment(document, prefixStart, prefixBeforeFragment)
                                     ?: return@mapNotNull null
@@ -304,6 +307,18 @@ object LSModCompletion {
             else prefixBeforeFragment
         if (document.offsetByPosition(main.range.start) != prefixStart || !main.newText.startsWith(prefix)) return null
         return copy(main = main.copy(newText = main.newText.substring(prefix.length)))
+    }
+
+    /**
+     * Where the key of [item] starts: the dot before [prefixStart] for a postfix template, whose key has it, else [prefixStart].
+     * A deferred item removes its key before the user picks a choice, and the IDE removes the whole key of a postfix template.
+     *
+     * For example, the `var` item of `s.length().var<caret>` starts at the dot, so Escape in the occurrences menu leaves `s.length()`.
+     */
+    private fun findKeyStart(document: Document, prefixStart: Int, item: ModCompletionItem): Int {
+        val template = item.contextObject() as? PostfixTemplate ?: return prefixStart
+        if (template.key != "." + item.mainLookupString()) return prefixStart
+        return if (prefixStart > 0 && document.charsSequence[prefixStart - 1] == '.') prefixStart - 1 else prefixStart
     }
 
     private fun computeFilterText(document: Document, prefixStart: Int, item: ModCompletionItem, main: TextEdit): String {
