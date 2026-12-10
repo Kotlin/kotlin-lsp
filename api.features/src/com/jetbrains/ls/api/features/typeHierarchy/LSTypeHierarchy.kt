@@ -9,26 +9,28 @@ import com.jetbrains.lsp.protocol.TypeHierarchyItem
 import com.jetbrains.lsp.protocol.TypeHierarchyPrepareParams
 import com.jetbrains.lsp.protocol.TypeHierarchySubtypesParams
 import com.jetbrains.lsp.protocol.TypeHierarchySupertypesParams
+import kotlinx.coroutines.withContext
 
+/** A request runs with the configuration in its coroutine context, so that a provider finds the file analysis wrappers. */
 object LSTypeHierarchy {
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun prepareTypeHierarchy(params: TypeHierarchyPrepareParams): List<TypeHierarchyItem>? {
+    suspend fun prepareTypeHierarchy(params: TypeHierarchyPrepareParams): List<TypeHierarchyItem>? = withContext(configuration) {
         val providers = configuration.entriesFor<LSTypeHierarchyProvider>(params.textDocument)
-        return providers.firstNotNullOfOrNull { typeHierarchyProvider -> typeHierarchyProvider.prepareTypeHierarchy(params) }
+        providers.firstNotNullOfOrNull { typeHierarchyProvider -> typeHierarchyProvider.prepareTypeHierarchy(params) }
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun supertypes(params: TypeHierarchySupertypesParams): List<TypeHierarchyItem>? {
-        val providerId = getConfigurationEntryId(params.item.data) ?: return null
-        val provider = configuration.entryById<LSTypeHierarchyProvider>(providerId) ?: return null
-        return provider.supertypes(params)
+    suspend fun supertypes(params: TypeHierarchySupertypesParams): List<TypeHierarchyItem>? = withContext(configuration) {
+        val providerId = getConfigurationEntryId(params.item.data) ?: return@withContext null
+        val provider = configuration.entryById<LSTypeHierarchyProvider>(providerId) ?: return@withContext null
+        provider.supertypes(params)
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun subtypes(params: TypeHierarchySubtypesParams): List<TypeHierarchyItem>? {
-        val providerId = getConfigurationEntryId(params.item.data) ?: return null
-        val provider = configuration.entryById<LSTypeHierarchyProvider>(providerId) ?: return null
-        return provider.subtypes(params)
+    suspend fun subtypes(params: TypeHierarchySubtypesParams): List<TypeHierarchyItem>? = withContext(configuration) {
+        val providerId = getConfigurationEntryId(params.item.data) ?: return@withContext null
+        val provider = configuration.entryById<LSTypeHierarchyProvider>(providerId) ?: return@withContext null
+        provider.subtypes(params)
     }
 }
