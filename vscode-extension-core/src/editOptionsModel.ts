@@ -1,3 +1,5 @@
+// Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+
 /**
  * The model and the HTML of the `intellij/editOptions` form. This module has no `vscode` import, so the tests run it in
  * plain Node.
@@ -67,6 +69,7 @@ export type OptionComponent =
       elements: SelectorElement[];
       multiple: boolean;
       allowsEmpty: boolean;
+      label?: string | null;
     }
   // With `columnLabels` the group is a grid: each horizontal stack is a row, and its children are the cells.
   | { kind: 'group'; label: string; children: OptionComponent[]; columnLabels?: string[] | null }
@@ -552,6 +555,8 @@ class FormRenderer {
    * The elements of a named group go into an `optgroup` with the name as its header, as the IDE shows them under a
    * separator. The elements without a group name have no header. The value of an option is the index of its element,
    * so the order of the groups does not change the value.
+   *
+   * The label stands above the list box, as the label of a table.
    */
   private multiSelector(component: Extract<OptionComponent, { kind: 'multiSelector' }>): string {
     const selected = new Set(this.list(component.bindId).map(Number));
@@ -577,6 +582,7 @@ class FormRenderer {
     const size = Math.min(Math.max(component.elements.length + headerCount, 2), 10);
     const multiple = component.multiple ? ' multiple' : '';
     return [
+      component.label ? `<div class="block-label">${escapeHtml(component.label)}</div>` : '',
       `<select class="selector" size="${size}"${multiple}${this.bind(component.bindId, 'multiSelector')}${this.invalid(component.bindId)}>${options.join('')}</select>`,
       this.error(component.bindId),
     ]

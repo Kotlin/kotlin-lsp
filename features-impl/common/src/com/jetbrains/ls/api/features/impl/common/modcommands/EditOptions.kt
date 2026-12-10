@@ -187,6 +187,7 @@ sealed interface OptionComponentData {
      * An [OptMultiSelector]. The value is the list of the indexes of the selected [elements].
      * [multiple] allows more than one selected element, and [allowsEmpty] allows no selected element.
      * The client can show the elements in groups by [SelectorElement.groupName].
+     * The client shows an optional [label] above the list.
      */
     @Serializable
     @SerialName("multiSelector")
@@ -195,6 +196,7 @@ sealed interface OptionComponentData {
         val elements: List<SelectorElement>,
         val multiple: Boolean,
         val allowsEmpty: Boolean,
+        val label: String? = null,
     ) : OptionComponentData
 
     @Serializable
@@ -626,6 +628,7 @@ private class OptionPaneReader(
                     OptMultiSelector.SelectionMode.MULTIPLE, OptMultiSelector.SelectionMode.MULTIPLE_OR_EMPTY -> true
                 },
                 allowsEmpty = component.mode.allowsEmpty,
+                label = component.label.text().takeIf { it.isNotBlank() },
             )
         }
         is OptGroup -> OptionComponentData.Group(

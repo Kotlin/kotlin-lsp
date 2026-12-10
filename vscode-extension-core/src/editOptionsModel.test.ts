@@ -1,10 +1,7 @@
+// Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  type EditOptionsParams,
-  parseEditOptionsMessage,
-  renderEditOptionsHtml,
-} from './editOptionsModel';
+import { type EditOptionsParams, parseEditOptionsMessage, renderEditOptionsHtml, } from './editOptionsModel';
 
 function params(overrides: Partial<EditOptionsParams>): EditOptionsParams {
   return {
@@ -448,6 +445,27 @@ test('renders a multi selector as a list box', () => {
     html,
     /<option value="0" selected>a \(pkg\)<\/option><option value="1">b<\/option><option value="2" selected>c<\/option>/,
   );
+});
+
+test('shows the label of a multi selector above its list box', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'multiSelector',
+          bindId: 'targets',
+          elements: [{ text: 'a' }, { text: 'b' }],
+          multiple: true,
+          allowsEmpty: false,
+          label: 'Fields <x>',
+        },
+      ],
+      values: { targets: [] },
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.match(html, /<div class="block-label">Fields &lt;x&gt;<\/div>\n<select class="selector"/);
 });
 
 test('groups the elements of a multi selector by their group name', () => {
