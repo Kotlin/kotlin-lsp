@@ -2,6 +2,7 @@
 package com.jetbrains.ls.api.features.impl.common.references
 
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.features.LSHiddenUsages
 import com.jetbrains.ls.api.core.features.LSUsage
 import com.jetbrains.ls.api.core.features.lsUsages
 import com.jetbrains.ls.api.core.project
@@ -14,15 +15,21 @@ import com.jetbrains.lsp.protocol.ReferenceParams
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 
+/**
+ * The references that the find-usages handlers give, see [lsUsages].
+ *
+ * @property hiddenUsages the usages of [supportedLanguages] that the usage view of IDEA hides by default; the answer leaves them out
+ */
 class LSCommonReferencesProvider(
     override val supportedLanguages: Set<LSLanguage>,
-    private val targetKinds: Set<TargetKind>
+    private val targetKinds: Set<TargetKind>,
+    private val hiddenUsages: LSHiddenUsages? = null,
 ) : LSReferencesProvider {
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getReferences(params: ReferenceParams, classify: Boolean): Flow<LSUsage> = channelFlow {
         server.withAnalysisContext {
             withAllFileAnalysisWrappers(project) {
-                lsUsages(project, params, targetKinds, classify).collect(::send)
+                lsUsages(project, params, targetKinds, classify, hiddenUsages).collect(::send)
             }
         }
     }
