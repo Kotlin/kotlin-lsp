@@ -80,6 +80,7 @@ jvm_library(
         "@community//plugins/kotlin/kotlin.searching/base",
         "@community//platform/lang-api:lang",
         "@community//plugins/kotlin/base/analysis",
+        "@community//plugins/kotlin/base/psi",
         "@community//java/java-psi-impl:psi-impl",
         "@community//java/java-impl:impl",
         "@community//java/java-indexing-api:indexing",
@@ -99,6 +100,7 @@ jvm_library(
         "@community//platform/refactoring",
         "//language-server/community/features-impl/kotlin/psi",
         "@community//plugins/kotlin/base/resources:kotlin-base-resources",
+        "@community//plugins/kotlin/code-insight/utils",
     ],
 )
 ### auto-generated section `build language-server.api.features.impl.kotlin` end

@@ -58,6 +58,7 @@ import com.jetbrains.ls.api.features.impl.kotlin.extract.LSKotlinExtractVariable
 import com.jetbrains.ls.api.features.impl.kotlin.hover.LSKotlinHoverProvider
 import com.jetbrains.ls.api.features.impl.kotlin.inheritedMembers.LSKotlinInheritedMembersProvider
 import com.jetbrains.ls.api.features.impl.kotlin.inlayHints.LSKotlinInlayHintsProvider
+import com.jetbrains.ls.api.features.impl.kotlin.inline.LSKotlinInlineFunctionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.inline.LSKotlinInlineVariableProvider
 import com.jetbrains.ls.api.features.impl.kotlin.language.LSKotlinLanguage
 import com.jetbrains.ls.api.features.impl.kotlin.psi.kotlinInspectionPatcher
@@ -120,6 +121,7 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         LSKotlinSignatureHelpProvider,
         LSKotlinRenameProvider,
         LSKotlinInlineVariableProvider,
+        LSKotlinInlineFunctionProvider,
         LSKotlinExtractVariableProvider,
         LSKotlinExtractFunctionProvider,
         LSSurroundWithCodeActionProvider(setOf(LSKotlinLanguage)),
