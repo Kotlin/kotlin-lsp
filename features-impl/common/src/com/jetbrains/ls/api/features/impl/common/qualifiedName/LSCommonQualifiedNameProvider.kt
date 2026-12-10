@@ -12,6 +12,7 @@ import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.util.getTargetsAtPosition
 import com.jetbrains.ls.api.features.qualifiedName.LSQualifiedNameProvider
 import com.jetbrains.ls.api.features.qualifiedName.QualifiedNameParams
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 
 /**
@@ -22,10 +23,12 @@ object LSCommonQualifiedNameProvider : LSQualifiedNameProvider {
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun getQualifiedName(params: QualifiedNameParams): String? {
         return server.withAnalysisContext {
-            readAction {
-                val psiFile = params.textDocument.findVirtualFile()?.findPsiFile(project) ?: return@readAction null
-                psiFile.getTargetsAtPosition(params.position, TargetKind.ALL).firstNotNullOfOrNull { target ->
-                    FqnUtil.getQualifiedNameFromProviders(QualifiedNameProviderUtil.adjustElementToCopy(target) ?: target)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val psiFile = params.textDocument.findVirtualFile()?.findPsiFile(project) ?: return@readAction null
+                    psiFile.getTargetsAtPosition(params.position, TargetKind.ALL).firstNotNullOfOrNull { target ->
+                        FqnUtil.getQualifiedNameFromProviders(QualifiedNameProviderUtil.adjustElementToCopy(target) ?: target)
+                    }
                 }
             }
         }

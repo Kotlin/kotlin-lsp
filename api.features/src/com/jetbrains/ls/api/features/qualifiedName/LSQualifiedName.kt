@@ -7,6 +7,7 @@ import com.jetbrains.ls.api.features.LSConfigurationEntry
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Position
 import com.jetbrains.lsp.protocol.TextDocumentIdentifier
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /** Parameters of `intellij/qualifiedName`: the declaration or reference at [position] in [textDocument]. */
@@ -22,6 +23,8 @@ interface LSQualifiedNameProvider : LSConfigurationEntry {
 object LSQualifiedName {
     context(configuration: LSConfiguration, server: LSServer, handlerContext: LspHandlerContext)
     suspend fun getQualifiedName(params: QualifiedNameParams): String? {
-        return configuration.entries<LSQualifiedNameProvider>().firstNotNullOfOrNull { it.getQualifiedName(params) }
+        return withContext(configuration) {
+            configuration.entries<LSQualifiedNameProvider>().firstNotNullOfOrNull { it.getQualifiedName(params) }
+        }
     }
 }
