@@ -1,13 +1,15 @@
+// Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+import * as path from 'node:path';
 import {
+  commands,
   ExtensionContext,
+  Position,
+  Range,
+  Selection,
   SnippetString,
   Uri,
   window,
   workspace,
-  commands,
-  Selection,
-  Position,
-  Range,
 } from 'vscode';
 import {
   ApplyWorkspaceEditParams,
@@ -61,7 +63,10 @@ async function handleFileCreated(fileUri: Uri): Promise<void> {
 
     const languageId = document.languageId;
     const config = workspace.getConfiguration('jetbrains.templates', fileUri);
-    const templates = config.get<Record<string, string>>(languageId);
+    // A file with a fixed role, such as `module-info.java`, has its own templates under its file name.
+    const templates =
+      config.get<Record<string, string>>(path.basename(fileUri.path)) ??
+      config.get<Record<string, string>>(languageId);
     if (templates === undefined) return;
 
     const templateKeys = Object.keys(templates);
