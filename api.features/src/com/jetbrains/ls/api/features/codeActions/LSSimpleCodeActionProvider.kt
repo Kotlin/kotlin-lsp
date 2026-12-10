@@ -5,11 +5,13 @@ import com.intellij.openapi.application.readAction
 import com.intellij.openapi.vfs.VirtualFile
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.commands.LSCommandDescriptor
 import com.jetbrains.ls.api.features.commands.LSCommandDescriptorProvider
 import com.jetbrains.ls.api.features.commands.document.LSDocumentCommandExecutor
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
@@ -17,6 +19,7 @@ import com.jetbrains.lsp.protocol.CodeActionParams
 import com.jetbrains.lsp.protocol.Command
 import com.jetbrains.lsp.protocol.DocumentUri
 import com.jetbrains.lsp.protocol.LSP
+import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import com.jetbrains.lsp.protocol.TextEdit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -75,20 +78,25 @@ abstract class LSSimpleCodeActionProvider<P : Any> : LSCodeActionProvider, LSCom
 
     override val commandDescriptors: List<LSCommandDescriptor> get() = listOf(commandDescriptor)
 
-    private val commandDescriptor = LSCommandDescriptor(
-        title = title,
-        name = commandName,
-        executor = LSSimpleDocumentCommandExecutor(),
-    )
+    /** Lazy: a subclass can give [title] and [commandName] from its constructor, which runs after this initializer. */
+    private val commandDescriptor by lazy {
+        LSCommandDescriptor(
+            title = title,
+            name = commandName,
+            executor = LSSimpleDocumentCommandExecutor(),
+        )
+    }
 
     internal inner class LSSimpleDocumentCommandExecutor : LSDocumentCommandExecutor {
         context(server: LSServer, handlerContext: LspHandlerContext)
         override suspend fun executeForDocument(documentUri: DocumentUri, otherArgs: List<JsonElement>): List<TextEdit> {
             return server.withAnalysisContextAndFileSettings(documentUri.uri) {
-                readAction {
-                    val virtualFile = documentUri.findVirtualFile() ?: return@readAction emptyList()
-                    val argument = otherArgs.firstOrNull()?.let { LSP.json.decodeFromJsonElement(dataSerializer, it) } ?: (NoData as P)
-                    execute(virtualFile, argument)
+                withFileAnalysisWrappers(TextDocumentIdentifier(documentUri), project) {
+                    readAction {
+                        val virtualFile = documentUri.findVirtualFile() ?: return@readAction emptyList()
+                        val argument = otherArgs.firstOrNull()?.let { LSP.json.decodeFromJsonElement(dataSerializer, it) } ?: (NoData as P)
+                        execute(virtualFile, argument)
+                    }
                 }
             }
         }

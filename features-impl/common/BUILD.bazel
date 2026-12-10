@@ -61,6 +61,7 @@ jvm_library(
         "//language-server/analyzer",
         "@community//fleet/lsp.protocol",
         "@community//platform/code-style-api:codeStyle",
+        "@community//platform/code-style-impl:codeStyle-impl",
         "@community//platform/lang-api:lang",
         "@community//platform/lang-impl",
         "@community//platform/indexing-api:indexing",
