@@ -29,6 +29,7 @@ import { LSPErrorCodes, RequestType, ResponseError } from 'vscode-languageclient
 import { registerStatusBarItem } from './statusBar';
 import { registerGoToTestCommand } from './goToTest';
 import { registerGoToRelatedTestsCommands } from './relatedTests';
+import { registerGoToSuperCommand } from './superDeclarations';
 import { registerDapServer } from './dap';
 import { registerBuildTaskProvider } from './buildTask';
 import { registerFileTemplates } from './fileTemplates';
@@ -316,6 +317,7 @@ async function activateAcceptedExtension(
     registerFileTemplates(context);
     registerGoToTestCommand(context);
     registerGoToRelatedTestsCommands(context);
+    registerGoToSuperCommand(context);
 
     for (const module of options.modules) {
       await module(context);

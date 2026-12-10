@@ -1325,6 +1325,11 @@
         "title": "Go to Test or Test Subject"
       },
       {
+        "command": "jetbrains.editor.goToSuper",
+        "category": "IntelliJ",
+        "title": "Go to Super Declaration"
+      },
+      {
         "command": "jetbrains.debug.reloadChangedClasses",
         "category": "IntelliJ",
         "title": "Reload Changed Classes",
@@ -1348,6 +1353,10 @@
         },
         {
           "command": "jetbrains.editor.goToTest",
+          "when": "editorLangId == kotlin"
+        },
+        {
+          "command": "jetbrains.editor.goToSuper",
           "when": "editorLangId == kotlin"
         },
         {
@@ -1379,6 +1388,11 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "jetbrains.editor.goToSuper",
+          "when": "resourceLangId == kotlin",
+          "group": "navigation@8"
+        },
         {
           "command": "jetbrains.editor.goToTest",
           "when": "resourceLangId == kotlin",
