@@ -11,26 +11,28 @@ import com.jetbrains.lsp.protocol.CallHierarchyItem
 import com.jetbrains.lsp.protocol.CallHierarchyOutgoingCall
 import com.jetbrains.lsp.protocol.CallHierarchyOutgoingCallsParams
 import com.jetbrains.lsp.protocol.CallHierarchyPrepareParams
+import kotlinx.coroutines.withContext
 
+/** A request runs with the configuration in its coroutine context, so that a provider finds the file analysis wrappers. */
 object LSCallHierarchy {
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun prepareCallHierarchy(params: CallHierarchyPrepareParams): List<CallHierarchyItem>? {
+    suspend fun prepareCallHierarchy(params: CallHierarchyPrepareParams): List<CallHierarchyItem>? = withContext(configuration) {
         val providers = configuration.entriesFor<LSCallHierarchyProvider>(params.textDocument)
-        return providers.firstNotNullOfOrNull { callHierarchyProvider -> callHierarchyProvider.prepareCallHierarchy(params) }
+        providers.firstNotNullOfOrNull { callHierarchyProvider -> callHierarchyProvider.prepareCallHierarchy(params) }
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun incomingCalls(params: CallHierarchyIncomingCallsParams): List<CallHierarchyIncomingCall>? {
-        val providerId = getConfigurationEntryId(params.item.data) ?: return null
-        val provider = configuration.entryById<LSCallHierarchyProvider>(providerId) ?: return null
-        return provider.incomingCalls(params)
+    suspend fun incomingCalls(params: CallHierarchyIncomingCallsParams): List<CallHierarchyIncomingCall>? = withContext(configuration) {
+        val providerId = getConfigurationEntryId(params.item.data) ?: return@withContext null
+        val provider = configuration.entryById<LSCallHierarchyProvider>(providerId) ?: return@withContext null
+        provider.incomingCalls(params)
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
-    suspend fun outgoingCalls(params: CallHierarchyOutgoingCallsParams): List<CallHierarchyOutgoingCall>? {
-        val providerId = getConfigurationEntryId(params.item.data) ?: return null
-        val provider = configuration.entryById<LSCallHierarchyProvider>(providerId) ?: return null
-        return provider.outgoingCalls(params)
+    suspend fun outgoingCalls(params: CallHierarchyOutgoingCallsParams): List<CallHierarchyOutgoingCall>? = withContext(configuration) {
+        val providerId = getConfigurationEntryId(params.item.data) ?: return@withContext null
+        val provider = configuration.entryById<LSCallHierarchyProvider>(providerId) ?: return@withContext null
+        provider.outgoingCalls(params)
     }
 }

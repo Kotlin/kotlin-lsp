@@ -24,6 +24,8 @@ import com.jetbrains.ls.api.features.callHierarchy.LSCallHierarchyProvider
 import com.jetbrains.ls.api.features.configuration.LSUniqueConfigurationEntry
 import com.jetbrains.ls.api.features.resolve.ResolveDataWithConfigurationEntryId
 import com.jetbrains.ls.api.features.utils.PsiSerializablePointer
+import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CallHierarchyIncomingCall
 import com.jetbrains.lsp.protocol.CallHierarchyIncomingCallsParams
@@ -43,13 +45,15 @@ abstract class LSCallHierarchyProviderBase<Element : PsiElement> : LSCallHierarc
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     override suspend fun prepareCallHierarchy(params: CallHierarchyPrepareParams): List<CallHierarchyItem>? {
         return server.withAnalysisContext {
-            readAction {
-                val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction null
-                val document = virtualFile.findDocument() ?: return@readAction null
-                val offset = document.offsetByPosition(params.position)
-                val rootDescriptor = getRootDescriptor(project, document, offset) ?: return@readAction null
-                val item = LSCallHierarchyRenderer.createCallHierarchyItemFor(rootDescriptor) ?: return@readAction null
-                listOf(item)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction null
+                    val document = virtualFile.findDocument() ?: return@readAction null
+                    val offset = document.offsetByPosition(params.position)
+                    val rootDescriptor = getRootDescriptor(project, document, offset) ?: return@readAction null
+                    val item = LSCallHierarchyRenderer.createCallHierarchyItemFor(rootDescriptor) ?: return@readAction null
+                    listOf(item)
+                }
             }
         }
     }
@@ -58,23 +62,28 @@ abstract class LSCallHierarchyProviderBase<Element : PsiElement> : LSCallHierarc
     override suspend fun incomingCalls(params: CallHierarchyIncomingCallsParams): List<CallHierarchyIncomingCall>? {
         val itemData = CallHierarchyItemData.fromJson(params.item.data) ?: return null
         return server.withAnalysisContext {
-            readAction {
-                val member = resolvePsiMember(itemData, project) ?: return@readAction null
+            // A search of the callers, or a resolve of the callees, reads the files of any language.
+            withAllFileAnalysisWrappers(project) {
+                readAction {
+                    val member = resolvePsiMember(itemData, project) ?: return@readAction null
 
-                val treeStructure = getIncomingCallsTreeStructure(project, member, SCOPE_ALL)
-                val children = treeStructure.getChildElements(treeStructure.rootElement)
+                    val treeStructure = getIncomingCallsTreeStructure(project, member, SCOPE_ALL)
+                    val children = treeStructure.getChildElements(treeStructure.rootElement)
 
-                children.mapNotNull { child ->
-                    val descriptor = child as? ReferenceAwareNodeDescriptor ?: return@mapNotNull null
-                    val callerMember = descriptor.enclosingElement ?: return@mapNotNull null
-                    val callerItem = LSCallHierarchyRenderer.createCallHierarchyItemFor(descriptor) ?: return@mapNotNull null
+                    children.mapNotNull { child ->
+                        val descriptor = child as? ReferenceAwareNodeDescriptor ?: return@mapNotNull null
+                        val callerMember = descriptor.enclosingElement ?: return@mapNotNull null
+                        val callerItem = LSCallHierarchyRenderer.createCallHierarchyItemFor(descriptor) ?: return@mapNotNull null
 
-                    val references = descriptor.references
-                    val callerDocument = callerMember.containingFile.fileDocument
+                        val references = descriptor.references
+                        val callerDocument = callerMember.containingFile.fileDocument
 
-                    val fromRanges = references.mapNotNull { ref -> getIncomingCallRange(ref)?.toLspRange(callerDocument) }
+                        val fromRanges = references.mapNotNull { ref -> getIncomingCallRange(ref)?.toLspRange(callerDocument) }
+                        // Each reference of the caller is no call, see getIncomingCallRange.
+                        if (fromRanges.isEmpty() && references.isNotEmpty()) return@mapNotNull null
 
-                    CallHierarchyIncomingCall(from = callerItem, fromRanges = fromRanges)
+                        CallHierarchyIncomingCall(from = callerItem, fromRanges = fromRanges)
+                    }
                 }
             }
         }
@@ -84,27 +93,31 @@ abstract class LSCallHierarchyProviderBase<Element : PsiElement> : LSCallHierarc
     override suspend fun outgoingCalls(params: CallHierarchyOutgoingCallsParams): List<CallHierarchyOutgoingCall>? {
         val itemData = CallHierarchyItemData.fromJson(params.item.data) ?: return null
         return server.withAnalysisContext {
-            readAction {
-                val member = resolvePsiMember(itemData, project) ?: return@readAction null
+            // A search of the callers, or a resolve of the callees, reads the files of any language.
+            withAllFileAnalysisWrappers(project) {
+                readAction {
+                    val member = resolvePsiMember(itemData, project) ?: return@readAction null
 
-                val treeStructure = getOutgoingCallsTreeStructure(project, member, SCOPE_ALL)
-                val children = treeStructure.getChildElements(treeStructure.rootElement)
-                val document = member.containingFile.fileDocument
+                    val treeStructure = getOutgoingCallsTreeStructure(project, member, SCOPE_ALL)
+                    val children = treeStructure.getChildElements(treeStructure.rootElement)
+                    val document = member.containingFile.fileDocument
 
-                children.mapNotNull { child ->
-                    val descriptor = child as? ReferenceAwareNodeDescriptor ?: return@mapNotNull null
-                    val calleeItem = LSCallHierarchyRenderer.createCallHierarchyItemFor(descriptor) ?: return@mapNotNull null
+                    children.mapNotNull { child ->
+                        val descriptor = child as? ReferenceAwareNodeDescriptor ?: return@mapNotNull null
+                        val calleeItem = LSCallHierarchyRenderer.createCallHierarchyItemFor(descriptor) ?: return@mapNotNull null
 
-                    val fromRanges = getOutgoingCallRanges(descriptor).map { it.toLspRange(document) }
+                        val fromRanges = getOutgoingCallRanges(descriptor).map { it.toLspRange(document) }
 
-                    CallHierarchyOutgoingCall(to = calleeItem, fromRanges = fromRanges)
+                        CallHierarchyOutgoingCall(to = calleeItem, fromRanges = fromRanges)
+                    }
                 }
             }
         }
     }
 
     /**
-     * The range of the call that [reference] belongs to, for the `fromRanges` of an incoming call.
+     * The range of the call that [reference] belongs to, for the `fromRanges` of an incoming call, or `null` when the
+     * reference is no call. A caller with no call left is no incoming call.
      * By default, it is the name identifier of the reference element, or the parent of the reference element, such as a call expression.
      */
     protected open fun getIncomingCallRange(reference: PsiReference): TextRange? {
