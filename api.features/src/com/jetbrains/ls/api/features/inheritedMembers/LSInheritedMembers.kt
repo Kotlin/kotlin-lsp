@@ -11,6 +11,7 @@ import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import com.jetbrains.lsp.protocol.TextDocumentPositionParams
 import com.jetbrains.lsp.protocol.TypeHierarchyItem
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withContext
 
 /**
  * Parameters of `intellij/inheritedMembers`, the request behind "Show Inherited" in the structure view. [position] must be in the
@@ -41,10 +42,13 @@ interface LSInheritedMembersProvider : LSLanguageSpecificConfigurationEntry {
 }
 
 object LSInheritedMembers {
-    /** The groups of the class at the position; `null` when no provider serves the file or there is no class there. */
+    /**
+     * The groups of the class at the position; `null` when no provider serves the file or there is no class there. The
+     * request runs with the configuration in its coroutine context, so that a provider finds the file analysis wrappers.
+     */
     context(configuration: LSConfiguration, server: LSServer, handlerContext: LspHandlerContext)
-    suspend fun getInheritedMembers(params: InheritedMembersParams): List<InheritedMembersGroup>? {
-        return configuration.entriesFor<LSInheritedMembersProvider>(params.textDocument)
+    suspend fun getInheritedMembers(params: InheritedMembersParams): List<InheritedMembersGroup>? = withContext(configuration) {
+        configuration.entriesFor<LSInheritedMembersProvider>(params.textDocument)
             .firstNotNullOfOrNull { it.getInheritedMembers(params) }
     }
 }

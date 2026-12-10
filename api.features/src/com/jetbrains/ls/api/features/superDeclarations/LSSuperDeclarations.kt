@@ -9,6 +9,7 @@ import com.jetbrains.lsp.protocol.Location
 import com.jetbrains.lsp.protocol.Position
 import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withContext
 
 /**
  * Parameters of `intellij/superDeclarations`, the request behind Go to Super and the "overrides"/"implements" gutter icons.
@@ -50,11 +51,14 @@ interface LSSuperDeclarationsProvider : LSLanguageSpecificConfigurationEntry {
 }
 
 object LSSuperDeclarations {
-    /** One entry per position, in order; entries without targets when no provider serves the file. */
+    /**
+     * One entry per position, in order; entries without targets when no provider serves the file. The request runs with the
+     * configuration in its coroutine context, so that a provider finds the file analysis wrappers.
+     */
     context(configuration: LSConfiguration, server: LSServer, handlerContext: LspHandlerContext)
-    suspend fun getSuperDeclarations(params: SuperDeclarationsParams): List<SuperDeclarationsEntry> {
-        return configuration.entriesFor<LSSuperDeclarationsProvider>(params.textDocument)
-                   .firstNotNullOfOrNull { it.getSuperDeclarations(params) }
-               ?: params.positions.map { SuperDeclarationsEntry(emptyList()) }
+    suspend fun getSuperDeclarations(params: SuperDeclarationsParams): List<SuperDeclarationsEntry> = withContext(configuration) {
+        configuration.entriesFor<LSSuperDeclarationsProvider>(params.textDocument)
+            .firstNotNullOfOrNull { it.getSuperDeclarations(params) }
+        ?: params.positions.map { SuperDeclarationsEntry(emptyList()) }
     }
 }
