@@ -38,28 +38,29 @@ import kotlinx.coroutines.flow.flow
 
 /** The kinds of the code actions of the copy. */
 object CopyActionKind {
-    /** Copies the class or the file around the caret, or the directory of the file, and opens the copy. */
+    /** Copies the declaration or the file around the caret, or the directory of the file, and opens the copy. */
     val RefactorRewriteCopy: CodeActionKind = CodeActionKind("refactor.rewrite.copy")
 }
 
 /**
- * The copy of the class or the file around the caret, as a [ModCommandAction] of the languages in [supportedLanguages]. The client
+ * The copy of the declaration or the file around the caret, as a [ModCommandAction] of the languages in [supportedLanguages]. The client
  * answers the name and the place of the copy, and which existing files it overwrites, in the forms of `intellij/editOptions`. Without that
  * form the copy would keep the name and the place of the original, so a client that does not declare `editOptions` is not offered the
  * action.
  *
  * As the legacy copy action, the copy takes the leaf of the host file at the caret, with no resolve: a caret in a member, in a reference
- * to another class or in an injection copies the class that contains it; a caret out of a class, such as in the imports, copies the file.
+ * to another class or in an injection copies the top-level declaration that contains it, a class in Java, also a function or a property in
+ * Kotlin; a caret out of such a declaration, such as in the imports, copies the file.
  * LSP has no request on a directory, so a second action copies the directory of the file: a caret in `p/A.java` offers "Copy Class" and
  * "Copy directory p".
  *
- * @param copyClassTitle the text of the action that copies a class, as the one of the legacy action
- * @param findCopiedClass the top-level class that contains the leaf at the caret; null if the leaf is out of such a class
+ * @param copyTitle the text of the action that copies the given declaration, as the one of the legacy action
+ * @param findCopiedDeclaration the top-level declaration that contains the leaf at the caret; null if the leaf is out of such a declaration
  */
 class LSCommonCopyProvider(
     override val supportedLanguages: Set<LSLanguage>,
-    private val copyClassTitle: () -> @IntentionName String,
-    private val findCopiedClass: (PsiElement) -> PsiElement?,
+    private val copyTitle: (PsiElement) -> @IntentionName String,
+    private val findCopiedDeclaration: (PsiElement) -> PsiElement?,
 ) : LSCodeActionProvider {
     override val providesOnlyKinds: Set<CodeActionKind> get() = setOf(CopyActionKind.RefactorRewriteCopy)
 
@@ -73,10 +74,10 @@ class LSCommonCopyProvider(
                     val document = virtualFile.findDocument() ?: return@readAction emptyList()
                     val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
                     val selection = params.range.toTextRange(document)
-                    val copiedClass = psiFile.findElementAt(selection.startOffset)?.let(findCopiedClass)
-                    val target = copiedClass ?: psiFile
-                    val title = if (copiedClass != null) {
-                        copyClassTitle()
+                    val copiedDeclaration = psiFile.findElementAt(selection.startOffset)?.let(findCopiedDeclaration)
+                    val target = copiedDeclaration ?: psiFile
+                    val title = if (copiedDeclaration != null) {
+                        copyTitle(copiedDeclaration)
                     }
                     else {
                         RefactoringBundle.message("copy.files.copy.file.0", psiFile.name)
