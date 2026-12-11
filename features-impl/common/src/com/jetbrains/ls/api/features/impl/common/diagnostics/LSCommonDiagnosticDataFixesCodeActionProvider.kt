@@ -34,7 +34,7 @@ class LSCommonDiagnosticDataFixesCodeActionProvider(
             readAction {
                 val fileUrl = params.textDocument.findVirtualFile()?.url
                 diagnostics.flatMap { data ->
-                    data.data.fixes.map { quickFix ->
+                    data.data.fixes.filter { it.canRun(fileUrl) }.map { quickFix ->
                         // The stamps taken when the diagnostic was computed, so a fix of an older text is refused.
                         val stamps = quickFix.listingStamps(fileUrl)
                         applyFixCodeAction(quickFix.name, CodeActionKind.QuickFix, quickFix.modCommandData, stamps, data.diagnostic)

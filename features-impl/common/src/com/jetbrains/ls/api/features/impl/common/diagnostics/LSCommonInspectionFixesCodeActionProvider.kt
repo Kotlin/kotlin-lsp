@@ -56,7 +56,7 @@ class LSCommonInspectionFixesCodeActionProvider(
                 readAction {
                     val fileUrl = params.textDocument.findVirtualFile()?.url
                     liveDiagnostics
-                        .map { data -> data.diagnostic to data.data.fixes }
+                        .map { data -> data.diagnostic to data.data.fixes.filter { it.canRun(fileUrl) } }
                         .withoutFixesOfOuterDiagnostics()
                         .map { (diagnostic, quickFix) -> quickFix.toCodeAction(fileUrl, diagnostic) }
                 }

@@ -236,6 +236,16 @@ private fun resolveLazyFix(lazyAction: ModCommandData.LazyAction): Pair<LazyActi
     return session to fix
 }
 
+/**
+ * Whether the session of [lazyAction] still holds its fix. A change of the file drops the session, see
+ * [LazyActionSessionComponent]. The answer does not tell whether the fix still applies.
+ */
+context(server: LSServer)
+fun hasLazyFix(lazyAction: ModCommandData.LazyAction): Boolean {
+    val session = server[LazyActionSessionComponent].get(LazyActionId.of(lazyAction.sessionId)) as? LazyActionSession ?: return false
+    return lazyAction.index in session.fixes.indices
+}
+
 /** What [resolveLazyAction] found. */
 sealed interface LazyActionResult {
     /** The command of the fix, converted for the client. */

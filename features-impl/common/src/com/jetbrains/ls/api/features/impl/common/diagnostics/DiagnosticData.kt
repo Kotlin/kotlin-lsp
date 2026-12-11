@@ -2,8 +2,11 @@
 package com.jetbrains.ls.api.features.impl.common.diagnostics
 
 import com.jetbrains.ls.api.core.LSAnalysisContext
+import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.features.impl.common.modcommands.DocumentStamps
 import com.jetbrains.ls.api.features.impl.common.modcommands.ModCommandFix
+import com.jetbrains.ls.api.features.impl.common.modcommands.hasLazyFix
+import com.jetbrains.ls.api.features.impl.common.modcommands.matchCurrent
 import com.jetbrains.ls.api.features.impl.common.modcommands.stamps
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.lsp.protocol.CodeActionParams
@@ -67,6 +70,17 @@ fun ModCommandFix.toDiagnosticQuickfixData(diagnosedFileUrl: String?): SimpleDia
 context(_: LSAnalysisContext)
 fun SimpleDiagnosticQuickfixData.listingStamps(fileUrl: String?): DocumentStamps =
     stamps.ifEmpty { modCommandData.stamps(fileUrl) }
+
+/**
+ * Whether the server can still run [this] fix, which a diagnostic of an older text can carry. A client keeps such a
+ * diagnostic until the new diagnostics come. A [ModCommandData.LazyAction] needs its session, see [hasLazyFix]. Another
+ * fix needs the text it was computed on, see [listingStamps]. Must run in a read action.
+ */
+context(_: LSServer, _: LSAnalysisContext)
+fun SimpleDiagnosticQuickfixData.canRun(fileUrl: String?): Boolean = when (val data = modCommandData) {
+    is ModCommandData.LazyAction -> hasLazyFix(data)
+    else -> listingStamps(fileUrl).matchCurrent()
+}
 
 //endregion
 

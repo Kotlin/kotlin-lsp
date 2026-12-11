@@ -52,7 +52,7 @@ class LSCommonAnnotatorFixesCodeActionProvider(
                     val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
                     val fileUrl = virtualFile.url
                     val problemFixes = diagnostics.flatMap { data ->
-                        data.data.fixes.map { quickFix ->
+                        data.data.fixes.filter { it.canRun(fileUrl) }.map { quickFix ->
                             // The stamps taken when the diagnostic was computed, so a fix of an older text is refused.
                             applyFixCodeAction(quickFix.name, CodeActionKind.QuickFix, quickFix.modCommandData, quickFix.listingStamps(fileUrl), data.diagnostic)
                         }
