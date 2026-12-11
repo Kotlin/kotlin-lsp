@@ -24,6 +24,7 @@ import com.jetbrains.ls.api.features.impl.common.modcommands.applyFixCodeAction
 import com.jetbrains.ls.api.features.impl.common.modcommands.registerLazyFixes
 import com.jetbrains.ls.api.features.impl.common.modcommands.toLazyFix
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CodeAction
 import com.jetbrains.lsp.protocol.CodeActionKind
@@ -50,20 +51,24 @@ class LSCommonSafeDeleteProvider(override val supportedLanguages: Set<LSLanguage
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getCodeActions(params: CodeActionParams): Flow<CodeAction> = flow {
         val fixes = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            readAction {
-                val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
-                val document = virtualFile.findDocument() ?: return@readAction emptyList()
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
-                val selection = params.range.toTextRange(document)
-                val target = LSRenameCustomizer.DEFAULT.extractTargets(psiFile, selection.startOffset).firstOrNull() ?: return@readAction emptyList()
-                val request = ModPlanRequest(project, listOf(SymbolPointer.of(target)), ModPlanOptionValues.EMPTY)
-                @Suppress("DialogTitleCapitalization")
-                val action = ModPlanCommandAction(ModPlanSafeDeleteRefactoring.getInstance(), request, target,
-                                                    RefactoringBundle.message("safe.delete.title"), false)
-                val actionContext = ActionContext(project, psiFile, selection.startOffset, selection, null)
-                val fix = action.toLazyFix(actionContext) ?: return@readAction emptyList()
-                // Not through toModCommandFixes: for a client without lazyIntentions it would perform the fix, which is the whole search.
-                registerLazyFixes(server, virtualFile, listOf(fix)).map { ModCommandFix(fix.name, it) }
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
+                    val document = virtualFile.findDocument() ?: return@readAction emptyList()
+                    val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
+                    val selection = params.range.toTextRange(document)
+                    val target = LSRenameCustomizer.DEFAULT.extractTargets(psiFile, selection.startOffset).firstOrNull()
+                                 ?: return@readAction emptyList()
+                    val request = ModPlanRequest(project, listOf(SymbolPointer.of(target)), ModPlanOptionValues.EMPTY)
+                    @Suppress("DialogTitleCapitalization")
+                    val action = ModPlanCommandAction(ModPlanSafeDeleteRefactoring.getInstance(), request, target,
+                                                        RefactoringBundle.message("safe.delete.title"), false)
+                    val actionContext = ActionContext(project, psiFile, selection.startOffset, selection, null)
+                    val fix = action.toLazyFix(actionContext) ?: return@readAction emptyList()
+                    // Not through toModCommandFixes: for a client without lazyIntentions it would perform the fix,
+                    // which is the whole search.
+                    registerLazyFixes(server, virtualFile, listOf(fix)).map { ModCommandFix(fix.name, it) }
+                }
             }
         }
         for ((name, data) in fixes) {
