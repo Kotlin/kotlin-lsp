@@ -79,11 +79,14 @@ import com.jetbrains.lsp.protocol.Range
 import com.jetbrains.lsp.protocol.RenameFile
 import com.jetbrains.lsp.protocol.RequestType
 import com.jetbrains.lsp.protocol.ShowDocumentParams
+import com.jetbrains.lsp.protocol.ShowMessageParams
 import com.jetbrains.lsp.protocol.ShowMessageRequestParams
 import com.jetbrains.lsp.protocol.TextDocumentEdit
 import com.jetbrains.lsp.protocol.TextEdit
 import com.jetbrains.lsp.protocol.Window
 import com.jetbrains.lsp.protocol.WorkspaceEdit
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
@@ -219,9 +222,16 @@ sealed class ModCommandData {
 
     /**
      * @param message message in plain text (no formatting/HTML is supported there)
+     * @param editorHint the client shows the message as an editor hint, see [ShowHintNotification]; omitted when false
      */
+    @OptIn(ExperimentalSerializationApi::class)
     @Serializable
-    data class DisplayMessage(val message: String, val messageKind: ModDisplayMessage.MessageKind) : ModCommandData()
+    data class DisplayMessage(
+        val message: String,
+        val messageKind: ModDisplayMessage.MessageKind,
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val editorHint: Boolean = false,
+    ) : ModCommandData()
 
     @Serializable
     data class CopyToClipboard(val content: String) : ModCommandData()
@@ -404,7 +414,8 @@ sealed class ModCommandData {
             // A file outside the index of the server is not in its virtual file system, so a command addresses it by a
             // `mock` file of the same path.
             is ModUpdateFileText -> UpdateFileText(command.file.url.toFileUrl(), command.toEdits())
-            is ModDisplayMessage -> DisplayMessage(command.messageText, command.kind)
+            is ModDisplayMessage ->
+                DisplayMessage(command.messageText, command.kind, server?.config?.clientSupportsEditorHint == true)
             // Relies on the custom `intellij/copyToClipboard` notification, so only clients,
             // which declare `copyToClipboard` can handle it; abort for the others.
             is ModCopyToClipboard -> when {
@@ -785,17 +796,21 @@ internal suspend fun executeStep(command: ModCommandData, client: LspClient, buf
 
         is ModCommandData.ShowConflicts -> return confirmConflicts(command, emptyList(), client)
 
-        is ModCommandData.DisplayMessage -> client.request(
-            requestType = Window.ShowMessageRequest,
-            params = ShowMessageRequestParams(
-                type = when (command.messageKind) {
-                    ModDisplayMessage.MessageKind.ERROR -> MessageType.Error
-                    ModDisplayMessage.MessageKind.INFORMATION -> MessageType.Info
-                },
-                message = command.message,
-                actions = null,
-            ),
-        )
+        is ModCommandData.DisplayMessage -> {
+            val type = when (command.messageKind) {
+                ModDisplayMessage.MessageKind.ERROR -> MessageType.Error
+                ModDisplayMessage.MessageKind.INFORMATION -> MessageType.Info
+            }
+            if (command.editorHint) {
+                client.notify(notificationType = ShowHintNotification, params = ShowMessageParams(type, command.message))
+            }
+            else {
+                client.request(
+                    requestType = Window.ShowMessageRequest,
+                    params = ShowMessageRequestParams(type = type, message = command.message, actions = null),
+                )
+            }
+        }
 
         is ModCommandData.CopyToClipboard -> client.notify(
             notificationType = CopyToClipboardNotification,
@@ -1100,6 +1115,14 @@ data class CopyToClipboardParams(val content: String)
  */
 val CopyToClipboardNotification: NotificationType<CopyToClipboardParams> =
     NotificationType("intellij/copyToClipboard", CopyToClipboardParams.serializer())
+
+/**
+ * A custom server -> client notification asking the client to show a [ModDisplayMessage] as a hint at the caret
+ * of the selected editor, as the IDE does. The payload is the one of `window/showMessage`. The server sends it only
+ * to the clients that declare `editorHint`. The other clients get a `window/showMessageRequest`.
+ */
+val ShowHintNotification: NotificationType<ShowMessageParams> =
+    NotificationType("intellij/showHint", ShowMessageParams.serializer())
 
 @Serializable
 data class RunEditorCommandParams(
