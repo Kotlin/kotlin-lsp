@@ -11,9 +11,12 @@ import com.intellij.openapi.application.edtWriteAction
 import com.intellij.openapi.application.invokeAndWaitIfNeeded
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.application.runWriteAction
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
+import com.jetbrains.analyzer.codeServer.ServerCompletionProcess
 import com.jetbrains.analyzer.codeServer.createCompletionProcess
 import com.jetbrains.analyzer.codeServer.insertCompletion
 import com.jetbrains.analyzer.codeServer.takeCaretInsideTabOutScope
@@ -25,6 +28,7 @@ import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.util.offsetByPosition
 import com.jetbrains.ls.api.core.util.positionByOffset
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
+import com.jetbrains.ls.api.features.LSFileAnalysisWrapper
 import com.jetbrains.ls.api.features.LspServerBundle
 import com.jetbrains.ls.api.features.commands.LSCommandDescriptor
 import com.jetbrains.ls.api.features.commands.applyEditOrRefuse
@@ -74,7 +78,29 @@ class LSCompletionProviderHelper(
     private val completionDataKey: String,
     private val restoreTabOutScopeCaret: Boolean = false,
     private val completionChar: Char = Lookup.AUTO_INSERT_SELECT_CHAR,
+    private val analysisWrapper: LSFileAnalysisWrapper? = null,
+    private val asyncInsertion: AsyncInsertion? = null,
+    private val itemResolver: ItemResolver? = null,
 ) {
+
+    /**
+     * The insert of a language whose insert handlers finish their work later, in coroutines of their own.
+     * With it, the copy of [FileForModificationProvider] must stay usable after [FileForModificationProvider.withFileForModification].
+     */
+    interface AsyncInsertion {
+        /**
+         * Runs [insert], then waits for the work that the insert handlers started in [project] during [insert].
+         * It runs outside the EDT.
+         */
+        suspend fun <T> insertAndAwait(project: Project, insert: suspend () -> T): T
+    }
+
+    /** Adds the expensive parts of an item in the resolve request: the detail and the documentation, for example. */
+    interface ItemResolver {
+        /** [item] with the expensive parts of [lookup]. [item] already has the documentation of the PSI element of [lookup]. */
+        context(analysisContext: LSAnalysisContext)
+        suspend fun resolve(lookup: LookupElement, item: CompletionItem): CompletionItem
+    }
 
     interface FileForModificationProvider {
         context(analysisContext: LSAnalysisContext)
@@ -128,7 +154,7 @@ class LSCompletionProviderHelper(
 
                         else -> {
                             server.withAnalysisContextAndFileSettings(completion.params.textDocument.uri.uri) {
-                                val insertionResult = applyCompletion(completion, fileForModificationProvider)
+                                val insertionResult = wrapped { applyCompletion(completion, fileForModificationProvider) }
                                 lspClient.applyEditOrRefuse(
                                     label = null,
                                     edit = WorkspaceEdit(
@@ -168,7 +194,7 @@ class LSCompletionProviderHelper(
     ): CompletionList {
         if (!params.textDocument.isSource()) return CompletionList.EMPTY
 
-        val entries = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
+        val entries = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) { wrapped {
             readAction {
                 params.textDocument.findVirtualFile()?.let { file ->
                     file.findPsiFile(project)?.let { psiFile ->
@@ -208,7 +234,7 @@ class LSCompletionProviderHelper(
                     }
                 }
             } ?: emptyList()
-        }
+        } }
         server.update(LatestCompletionSessionComponent) { state ->
             state.replace(entries.mapNotNull { it.itemWithObject })
         }
@@ -258,10 +284,11 @@ class LSCompletionProviderHelper(
         val completionDataValue = completionItem.data?.jsonObject?.get(completionDataKey) ?: return completionItem
 
         return (server[LatestCompletionSessionComponent].get(CompletionItemId.fromJson(completionDataValue)) as LSCompletion?)?.let { completionData ->
-            server.withAnalysisContextAndFileSettings(completionData.params.textDocument.uri.uri) {
-                val completionItem = completionItem.copy(
+            server.withAnalysisContextAndFileSettings(completionData.params.textDocument.uri.uri) { wrapped {
+                val documentedItem = completionItem.copy(
                     documentation = readAction { computeDocumentation(completionData.lookup) },
                 )
+                val completionItem = itemResolver?.resolve(completionData.lookup, documentedItem) ?: documentedItem
                 // https://youtrack.jetbrains.com/issue/LSP-319/Fix-completion-in-Air
                 val isAir = server.config.clientName == "JetBrains Air"
                 if (isAir) {
@@ -282,8 +309,15 @@ class LSCompletionProviderHelper(
                 } else {
                     completionItem
                 }
-            }
+            } }
         }
+    }
+
+    /** Runs [body] in [analysisWrapper], or only runs it. */
+    context(analysisContext: LSAnalysisContext)
+    private suspend fun <T> wrapped(body: suspend () -> T): T {
+        val analysisWrapper = analysisWrapper ?: return body()
+        return analysisWrapper.wrapAnalysis(project) { body() }
     }
 
     private fun computeDocumentation(lookup: LookupElement): StringOrMarkupContent? {
@@ -292,39 +326,82 @@ class LSCompletionProviderHelper(
             ?.let { StringOrMarkupContent(MarkupContent(MarkupKindType.Markdown, it)) }
     }
 
+    /**
+     * Inserts the item of [completion] into a copy of its file and gives the edits of the insert.
+     * With [asyncInsertion], the edits also have the work that the insert handler finished later, for example an import.
+     */
     context(analysisContext: LSAnalysisContext)
-    private fun applyCompletion(completion: LSCompletion, fileForModificationProvider: FileForModificationProvider): CompletionInsertionResult =
-        invokeAndWaitIfNeeded {
-            runWriteAction {
-                val physicalVirtualFile = requireNotNull(completion.params.textDocument.findVirtualFile()) {
-                    "virtual file not found for ${completion.params.textDocument}"
-                }
-                val physicalPsiFile = requireNotNull(physicalVirtualFile.findPsiFile(project)) {
-                    "psi file not found for $physicalVirtualFile"
-                }
-                val initialText = physicalPsiFile.text
-
-                fileForModificationProvider.withFileForModification(
-                    physicalPsiFile,
-                ) { fileForModification ->
-                    val document = fileForModification.fileDocument
-                    val caretBefore = document.offsetByPosition(completion.params.position)
-                    val completionProcess = createCompletionProcess(project, fileForModification, caretBefore)
-                    completionProcess.arranger.registerMatcher(
-                        completion.lookup,
-                        CamelHumpMatcher(completion.itemMatcher.prefix)
-                    )
-                    insertCompletion(project, fileForModification, completion.lookup, completionProcess.parameters!!, completionChar)
-                    val edits = TextEditsComputer.computeTextEdits(initialText, fileForModification.text)
-                    val caretAfter = if (restoreTabOutScopeCaret) {
-                        takeCaretInsideTabOutScope(completionProcess.editor) ?: completionProcess.caret.offset
-                    } else {
-                        completionProcess.caret.offset
+    private suspend fun applyCompletion(
+        completion: LSCompletion,
+        fileForModificationProvider: FileForModificationProvider,
+    ): CompletionInsertionResult {
+        val asyncInsertion = asyncInsertion
+            ?: return invokeAndWaitIfNeeded {
+                runWriteAction {
+                    val physicalPsiFile = findPhysicalPsiFile(completion)
+                    fileForModificationProvider.withFileForModification(physicalPsiFile) { fileForModification ->
+                        insertionResult(physicalPsiFile.text, fileForModification, insert(completion, fileForModification))
                     }
-                    CompletionInsertionResult(initialText, edits, document.positionByOffset(caretAfter), caretAfter)
+                }
+            }
+        val (initialText, fileForModification, completionProcess) = asyncInsertion.insertAndAwait(project) {
+            invokeAndWaitIfNeeded {
+                runWriteAction {
+                    val physicalPsiFile = findPhysicalPsiFile(completion)
+                    val fileForModification = fileForModificationProvider.withFileForModification(physicalPsiFile) { it }
+                    Triple(physicalPsiFile.text, fileForModification, insert(completion, fileForModification))
                 }
             }
         }
+        // The later work can leave the document of the copy uncommitted, and the edits come from the PSI text.
+        return invokeAndWaitIfNeeded {
+            runWriteAction {
+                val psiDocumentManager = PsiDocumentManager.getInstance(project)
+                val document = fileForModification.fileDocument
+                psiDocumentManager.doPostponedOperationsAndUnblockDocument(document)
+                psiDocumentManager.commitDocument(document)
+                insertionResult(initialText, fileForModification, completionProcess)
+            }
+        }
+    }
+
+    context(analysisContext: LSAnalysisContext)
+    private fun findPhysicalPsiFile(completion: LSCompletion): PsiFile {
+        val physicalVirtualFile = requireNotNull(completion.params.textDocument.findVirtualFile()) {
+            "virtual file not found for ${completion.params.textDocument}"
+        }
+        return requireNotNull(physicalVirtualFile.findPsiFile(project)) {
+            "psi file not found for $physicalVirtualFile"
+        }
+    }
+
+    /** Inserts the item of [completion] into [fileForModification], and gives the completion process of the insert. */
+    private fun insert(completion: LSCompletion, fileForModification: PsiFile): ServerCompletionProcess {
+        val project = fileForModification.project
+        val caretBefore = fileForModification.fileDocument.offsetByPosition(completion.params.position)
+        val completionProcess = createCompletionProcess(project, fileForModification, caretBefore)
+        completionProcess.arranger.registerMatcher(
+            completion.lookup,
+            CamelHumpMatcher(completion.itemMatcher.prefix)
+        )
+        insertCompletion(project, fileForModification, completion.lookup, completionProcess.parameters!!, completionChar)
+        return completionProcess
+    }
+
+    /** The edits from [initialText] to the text of [fileForModification], and the caret of [completionProcess]. */
+    private fun insertionResult(
+        initialText: String,
+        fileForModification: PsiFile,
+        completionProcess: ServerCompletionProcess,
+    ): CompletionInsertionResult {
+        val edits = TextEditsComputer.computeTextEdits(initialText, fileForModification.text)
+        val caretAfter = if (restoreTabOutScopeCaret) {
+            takeCaretInsideTabOutScope(completionProcess.editor) ?: completionProcess.caret.offset
+        } else {
+            completionProcess.caret.offset
+        }
+        return CompletionInsertionResult(initialText, edits, fileForModification.fileDocument.positionByOffset(caretAfter), caretAfter)
+    }
 
     private fun computeInvocationCount(triggerKind: CompletionTriggerKind?): Int {
         return when (triggerKind) {
