@@ -50,6 +50,9 @@ import com.jetbrains.lsp.protocol.CodeActionKind
 import com.jetbrains.lsp.protocol.CodeActionParams
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 private val LOG = logger<LSCommonInspectionOptionsCodeActionProvider>()
 
@@ -59,6 +62,12 @@ private val LOG = logger<LSCommonInspectionOptionsCodeActionProvider>()
  * inspection, and the action that disables the inspection in the inspection profile. The IDE shows the same options
  * after the fixes of the warning (see `HighlightInfo.IntentionActionDescriptor.getOptions`). Each chooser entry has
  * a machine-readable kind: [SUPPRESS_ENTRY_KIND], [EDIT_OPTIONS_ENTRY_KIND] or [DISABLE_ENTRY_KIND].
+ *
+ * A client that declares the `inspectionOptionsSubmenu` capability shows the options in a submenu of the fixes of the
+ * diagnostic, as the IDE does. For such a client, the server sends each available option as a separate action, and no
+ * chooser. Each action has the [inspectionOptionsKind] and the diagnostic. The [CodeAction.data] of each action holds the
+ * inspection name (see [inspectionName]) and the option kind (see [optionKind]). The client shows the inspection name
+ * when the diagnostic has no fix.
  *
  * The action is offered for every inspection diagnostic, also for one without fixes. The options are found when the
  * client asks for the code actions of a diagnostic, not when the diagnostic is reported: the client asks for the
@@ -78,6 +87,30 @@ class LSCommonInspectionOptionsCodeActionProvider(
         val inspectionOptionsKind: CodeActionKind = CodeActionKind("${CodeActionKind.QuickFix.value}.inspection")
 
         fun isInspectionOptions(codeAction: CodeAction): Boolean = codeAction.kind == inspectionOptionsKind
+
+        /** The key of the inspection name in the [CodeAction.data] of an [inspectionOptionsKind] action. */
+        const val INSPECTION_NAME_DATA_KEY: String = "inspectionName"
+
+        /**
+         * The key of the option kind in the [CodeAction.data] of an [inspectionOptionsKind] action that holds one option:
+         * [SUPPRESS_ENTRY_KIND], [EDIT_OPTIONS_ENTRY_KIND] or [DISABLE_ENTRY_KIND].
+         */
+        const val OPTION_KIND_DATA_KEY: String = "optionKind"
+
+        /** The inspection name in the [CodeAction.data] of an [inspectionOptionsKind] action, or `null`. */
+        fun inspectionName(codeAction: CodeAction): String? = dataValue(codeAction, INSPECTION_NAME_DATA_KEY)
+
+        /** The option kind in the [CodeAction.data] of an [inspectionOptionsKind] action, or `null` for a chooser. */
+        fun optionKind(codeAction: CodeAction): String? = dataValue(codeAction, OPTION_KIND_DATA_KEY)
+
+        private fun dataValue(codeAction: CodeAction, key: String): String? =
+            ((codeAction.data as? JsonObject)?.get(key) as? JsonPrimitive)?.contentOrNull
+
+        private fun inspectionOptionsData(inspectionName: String, optionKind: String?): JsonObject =
+            JsonObject(buildMap {
+                put(INSPECTION_NAME_DATA_KEY, JsonPrimitive(inspectionName))
+                if (optionKind != null) put(OPTION_KIND_DATA_KEY, JsonPrimitive(optionKind))
+            })
 
         /** The chooser entry kind of a "Suppress for ..." option. */
         const val SUPPRESS_ENTRY_KIND: String = "inspection.suppress"
@@ -105,6 +138,7 @@ class LSCommonInspectionOptionsCodeActionProvider(
         val batchIds = batch.mapNotNullTo(mutableSetOf()) { it.diagnostic.code?.value?.content }
         val importInspectionProfile = server.config.importInspectionProfile
         val clientSupportsEditOptions = server.config.clientSupportsEditOptions
+        val clientShowsSubmenu = server.config.clientSupportsInspectionOptionsSubmenu
         server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
             withFileAnalysisWrappers(params.textDocument, project) {
                 readAction {
@@ -129,9 +163,13 @@ class LSCommonInspectionOptionsCodeActionProvider(
                         val options = suppressionActions(tool.tool, element) +
                                       editOptionsAction(tool, psiFile, profileFile, clientSupportsEditOptions) +
                                       disableAction(tool, profileFile)
-                        val action = InspectionOptionsAction(tool.displayName, options)
-                        action.toModCommandFixes(context).map { fix ->
-                            applyFixCodeAction(fix.name, inspectionOptionsKind, fix.data, fix.data.stamps(virtualFile.url), diagnostic)
+                        val actions = if (clientShowsSubmenu) options else listOf(InspectionOptionsAction(tool.displayName, options))
+                        actions.flatMap { action ->
+                            val data = inspectionOptionsData(tool.displayName, (action as? ModCommandActionWithKind)?.kind)
+                            action.toModCommandFixes(context).map { fix ->
+                                applyFixCodeAction(fix.name, inspectionOptionsKind, fix.data, fix.data.stamps(virtualFile.url), diagnostic)
+                                    .copy(data = data)
+                            }
                         }
                     }
                 }
