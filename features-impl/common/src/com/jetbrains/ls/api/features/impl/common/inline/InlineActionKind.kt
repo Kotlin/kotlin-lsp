@@ -13,4 +13,9 @@ object InlineActionKind {
      * Action kind to inline method via a hot key
      */
     val RefactorInlineMethod: CodeActionKind = CodeActionKind("refactor.inline.method")
+
+    /**
+     * Action kind to inline a type, for example a TypeScript type alias, via a hot key
+     */
+    val RefactorInlineType: CodeActionKind = CodeActionKind("refactor.inline.type")
 }

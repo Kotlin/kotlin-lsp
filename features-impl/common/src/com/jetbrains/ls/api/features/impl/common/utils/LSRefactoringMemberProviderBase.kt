@@ -8,6 +8,7 @@ import com.intellij.openapi.vfs.findDocument
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.util.toLspRange
 import com.jetbrains.ls.api.core.util.toTextRange
@@ -19,6 +20,7 @@ import com.jetbrains.ls.api.features.commands.LSCommandExecutor
 import com.jetbrains.ls.api.features.commands.LspCommand
 import com.jetbrains.ls.api.features.commands.applyEditOrRefuse
 import com.jetbrains.ls.api.features.commands.refuseStaleDocument
+import com.jetbrains.ls.api.features.withFileAnalysisWrappers
 import com.jetbrains.ls.api.features.impl.common.modcommands.CHOICE_SEPARATOR
 import com.jetbrains.ls.api.features.impl.common.modcommands.DocumentStamp
 import com.jetbrains.ls.kotlinLsp.requests.core.ChooseActionMenuEntry
@@ -38,6 +40,7 @@ import com.jetbrains.lsp.protocol.Range
 import com.jetbrains.lsp.protocol.ShowDocumentParams
 import com.jetbrains.lsp.protocol.ShowMessageNotificationType
 import com.jetbrains.lsp.protocol.ShowMessageParams
+import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import com.jetbrains.lsp.protocol.WorkspaceEdit
 import com.jetbrains.ls.kotlinLsp.requests.core.RENAME_EDITOR_COMMAND
 import com.jetbrains.ls.kotlinLsp.requests.core.RunEditorCommandNotification
@@ -117,7 +120,9 @@ abstract class LSRefactoringMemberProviderBase<Context> : LSCodeActionProvider, 
                                     val file = readAction {
                                         documentUri.findVirtualFile()?.takeIf { it.findDocument()?.let(DocumentStamp::of) == payload.stamp }
                                     } ?: return@withWriteAnalysisContextAndFileSettings null
-                                    computeRefactoringResult(file, payload)
+                                    withFileAnalysisWrappers(TextDocumentIdentifier(documentUri), project) {
+                                        computeRefactoringResult(file, payload)
+                                    }
                                 } ?: refuseStaleDocument()
 
                                 if (result.changes.isEmpty()) return JsonPrimitive(true)
@@ -165,14 +170,16 @@ abstract class LSRefactoringMemberProviderBase<Context> : LSCodeActionProvider, 
         val documentUri = params.textDocument.uri
         // The choices, the selection and the stamp come from one read action, so they all describe the same text.
         val listing = server.withAnalysisContext {
-            readAction {
-                val virtualFile = documentUri.findVirtualFile() ?: return@readAction null
-                val document = virtualFile.findDocument() ?: return@readAction null
-                when (val choicesResult = getChoices(virtualFile, params.range.toTextRange(document))) {
-                    null -> null
-                    is ChoicesResult.Choices ->
-                        Payload.Choose(choicesResult.selection.toLspRange(document), choicesResult.choices, DocumentStamp.of(document))
-                    is ChoicesResult.Error -> Payload.Error(choicesResult.errorMessage)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val virtualFile = documentUri.findVirtualFile() ?: return@readAction null
+                    val document = virtualFile.findDocument() ?: return@readAction null
+                    when (val choicesResult = getChoices(virtualFile, params.range.toTextRange(document))) {
+                        null -> null
+                        is ChoicesResult.Choices ->
+                            Payload.Choose(choicesResult.selection.toLspRange(document), choicesResult.choices, DocumentStamp.of(document))
+                        is ChoicesResult.Error -> Payload.Error(choicesResult.errorMessage)
+                    }
                 }
             }
         } ?: return@flow
