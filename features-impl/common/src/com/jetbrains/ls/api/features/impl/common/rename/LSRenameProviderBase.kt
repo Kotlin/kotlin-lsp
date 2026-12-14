@@ -17,6 +17,7 @@ import com.intellij.refactoring.modplan.ModPlanCommandAction
 import com.intellij.refactoring.modplan.ModPlanOptionValues
 import com.intellij.refactoring.modplan.rename.ModPlanRenameOptions
 import com.intellij.refactoring.modplan.rename.ModPlanRenameRefactoring
+import com.intellij.refactoring.rename.HeadlessRenameFailure
 import com.intellij.refactoring.rename.HeadlessRenameProcessor
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
@@ -24,8 +25,10 @@ import com.jetbrains.ls.api.core.features.hostRange
 import com.jetbrains.ls.api.core.features.lsFindInjectedFileAt
 import com.jetbrains.ls.api.core.processors.LSRenameCustomizer
 import com.jetbrains.ls.api.core.processors.LSRenameProcessor
+import com.jetbrains.ls.api.core.processors.RefactoringErrorCategory
 import com.jetbrains.ls.api.core.processors.RenameContext
 import com.jetbrains.ls.api.core.processors.prepareRenameProcessor
+import com.jetbrains.ls.api.core.processors.throwRefactoringError
 import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.util.offsetByPosition
@@ -41,11 +44,8 @@ import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.ls.kotlinLsp.requests.core.executeCommandForEdit
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.implementation.lspClient
-import com.jetbrains.lsp.implementation.throwLspError
-import com.jetbrains.lsp.protocol.ErrorCodes
 import com.jetbrains.lsp.protocol.FileRename
 import com.jetbrains.lsp.protocol.PrepareRenameParams
-import com.jetbrains.lsp.protocol.PrepareRenameRequestType
 import com.jetbrains.lsp.protocol.PrepareRenameResult
 import com.jetbrains.lsp.protocol.RenameParams
 import com.jetbrains.lsp.protocol.WorkspaceEdit
@@ -154,13 +154,17 @@ abstract class LSRenameProviderBase(
         val psiFile = virtualFile.findPsiFile(project) ?: return@readAction null
         val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull()
         if (target == null || !canRename(target)) {
-            throwLspError(PrepareRenameRequestType, "This element cannot be renamed", Unit, ErrorCodes.InvalidParams, null)
+            throwRefactoringError(
+                "This element cannot be renamed",
+                RefactoringErrorCategory.REFUSAL,
+                reason = HeadlessRenameFailure.TARGET_NOT_RENAMABLE.name,
+            )
         }
         val adjustedOffset = TargetElementUtil.adjustOffset(psiFile, document, offset)
         // the client types the new name over the returned range, so only an identifier position can host it
         val text = document.charsSequence
         if (adjustedOffset >= text.length || !isNamePosition(text, adjustedOffset)) {
-            throwLspError(PrepareRenameRequestType, "Rename is not available at this position", Unit, ErrorCodes.InvalidParams, null)
+            throwRefactoringError("Rename is not available at this position", RefactoringErrorCategory.REFUSAL)
         }
         val leaf = PsiUtilCore.getElementAtOffset(psiFile, adjustedOffset)
         if (leaf is PsiFile) return@readAction PrepareRenameResult.Default(true)
