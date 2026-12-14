@@ -8,6 +8,7 @@ import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Location
 import com.jetbrains.lsp.protocol.Range
 import com.jetbrains.lsp.protocol.TextDocumentIdentifier
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
@@ -67,11 +68,17 @@ interface LSInlineDocumentationProvider : LSConfigurationEntry {
 object LSInlineDocumentation {
     context(configuration: LSConfiguration, server: LSServer, handlerContext: LspHandlerContext)
     suspend fun inlineDocumentation(params: InlineDocumentationParams): List<InlineDocumentationItem>? {
-        return configuration.entries<LSInlineDocumentationProvider>().firstNotNullOfOrNull { it.inlineDocumentation(params) }
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            configuration.entries<LSInlineDocumentationProvider>().firstNotNullOfOrNull { it.inlineDocumentation(params) }
+        }
     }
 
     context(configuration: LSConfiguration, server: LSServer, handlerContext: LspHandlerContext)
     suspend fun resolveDocLink(params: ResolveDocLinkParams): DocLinkResolution? {
-        return configuration.entries<LSInlineDocumentationProvider>().firstNotNullOfOrNull { it.resolveDocLink(params) }
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            configuration.entries<LSInlineDocumentationProvider>().firstNotNullOfOrNull { it.resolveDocLink(params) }
+        }
     }
 }
