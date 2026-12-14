@@ -39,9 +39,14 @@ abstract class LSSimpleCodeActionProvider<P : Any> : LSCodeActionProvider, LSCom
 
     abstract val dataSerializer: KSerializer<P>
 
+    /**
+     * The data of the code action for [file], or null when the action is not available.
+     * It runs in a read action, in the file analysis wrappers of the language of [file], as [execute] does.
+     */
     context(server: LSServer, analysisContext: LSAnalysisContext)
     abstract fun getData(file: VirtualFile, params: CodeActionParams): P?
 
+    /** The edits of the code action for [file]. It runs in a read action, in the file analysis wrappers of the language of [file]. */
     context(server: LSServer, analysisContext: LSAnalysisContext)
     abstract fun execute(file: VirtualFile, data: P): List<TextEdit>
 
@@ -49,9 +54,11 @@ abstract class LSSimpleCodeActionProvider<P : Any> : LSCodeActionProvider, LSCom
     override fun getCodeActions(params: CodeActionParams): Flow<CodeAction> = flow {
         val documentUri = params.textDocument.uri
         val params = server.withAnalysisContextAndFileSettings(documentUri.uri) {
-            readAction {
-                val virtualFile = documentUri.findVirtualFile() ?: return@readAction null
-                getData(virtualFile, params)
+            withFileAnalysisWrappers(params.textDocument, project) {
+                readAction {
+                    val virtualFile = documentUri.findVirtualFile() ?: return@readAction null
+                    getData(virtualFile, params)
+                }
             }
         } ?: return@flow
         val arguments = buildList {
