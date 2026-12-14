@@ -27,6 +27,7 @@ import com.jetbrains.ls.api.core.processors.writeRefactoring
 import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.getLspLocationForDefinition
 import com.jetbrains.ls.api.features.LspServerBundle
+import com.jetbrains.ls.api.features.commands.versionedEdit
 import com.jetbrains.ls.api.features.textEdits.TextEditsComputer.DiffGranularity
 import com.jetbrains.ls.api.features.textEdits.TextEditsComputer.computeTextEdits
 import com.jetbrains.ls.api.features.textEdits.fileChanges
@@ -49,10 +50,11 @@ import com.jetbrains.lsp.protocol.RenameRequestType
 import com.jetbrains.lsp.protocol.ShowMessageNotificationType
 import com.jetbrains.lsp.protocol.ShowMessageParams
 import com.jetbrains.lsp.protocol.TextDocumentEdit
-import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import com.jetbrains.lsp.protocol.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.annotations.ApiStatus
+import org.jetbrains.annotations.TestOnly
 
 
 /**
@@ -90,6 +92,7 @@ suspend fun doRefactoring(
         failRefactoring(ex, showNotificationWithError)
     }
 
+    LSRefactoringTestHooks.beforeChanges?.invoke()
     return computeRefactoringChanges(originals, granularity, uriToSkip)
 }
 
@@ -151,26 +154,26 @@ internal fun refactoringErrorCause(ex: Throwable): Throwable =
         .firstOrNull() ?: ex
 
 /** Computes the response changes after a refactoring: text edits against [originals] plus the tracked file operations. */
-context(server: LSServer, _: LSAnalysisContext)
-internal suspend fun computeRefactoringChanges(
+context(server: LSServer, _: LSAnalysisContext, _: LspHandlerContext)
+private suspend fun computeRefactoringChanges(
     originals: Map<FileUrl, Pair<PsiFile, String>>,
     granularity: DiffGranularity,
     urisToSkip: List<URI>,
 ): List<FileChange> {
-    return readAction {
-        val edits = originals.mapNotNull { (oldUrl, fileToOriginalText) ->
-            val (file, original) = fileToOriginalText
+    val edits = originals.map { [oldUrl, fileToOriginalText] ->
+        val (file, original) = fileToOriginalText
 
-            val uri = DocumentUri(oldUrl.asURI())
-            val id = TextDocumentIdentifier(uri, server.documents.getVersion(uri.uri))
-            val textEdits = computeTextEdits(original, file.text, granularity)
-            TextDocumentEdit(id, textEdits)
-        }
+        val uri = DocumentUri(oldUrl.asURI())
+        val newText = readAction { file.text }
+        val textEdits = computeTextEdits(original, newText, granularity)
+        lspClient.versionedEdit(uri, original, textEdits)
+    }
 
+    val filteredChanges = readAction {
         // In `workspace/willRenameFiles` request, the rename of the file/directory itself is handled
         // on the client side. Though we track it, we need to filter it out to avoid excessive data
         // transfer and conflicts.
-        val filteredChanges = server.fileChanges()
+        server.fileChanges()
             .filterNot {
                 when (it) {
                     is CreateFile -> urisToSkip.any { uriToSkip -> isParentUri(uriToSkip, it.uri.uri) }
@@ -179,8 +182,8 @@ internal suspend fun computeRefactoringChanges(
                     is TextDocumentEdit -> urisToSkip.any { uriToSkip -> isParentUri(uriToSkip, it.textDocument.uri.uri) }
                 }
             }
-        edits + filteredChanges
     }
+    return edits + filteredChanges
 }
 
 private fun isParentUri(parent: URI?, candidate: URI): Boolean {
@@ -244,3 +247,23 @@ private class PreparedRefactoring(
 )
 
 typealias ShowConflictsCommand = suspend (() -> Map<URI, Int?>) -> Boolean
+
+@ApiStatus.Internal
+object LSRefactoringTestHooks {
+    @Volatile
+    internal var beforeChanges: (suspend () -> Unit)? = null
+
+    /**
+     * Runs [body] with [action] as [beforeChanges]. The action can change a document after the conflict question,
+     * as a client does when the user types while the server computes the changes.
+     */
+    @TestOnly
+    suspend fun <T> withActionBeforeChanges(action: suspend () -> Unit, body: suspend () -> T): T {
+        beforeChanges = action
+        try {
+            return body()
+        } finally {
+            beforeChanges = null
+        }
+    }
+}
