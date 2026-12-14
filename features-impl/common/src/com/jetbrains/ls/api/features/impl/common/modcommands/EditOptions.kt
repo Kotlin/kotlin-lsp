@@ -293,6 +293,9 @@ data class EditOptionsPreview(val label: String, val text: String)
  *
  * [preview] is the preview of the form for [values], see [EditOptionsForm.preview]. Only a form with a preview has
  * a [sessionId]: it names the form in [previewEditOptionsCommandDescriptor].
+ *
+ * [selectAllLabel] and [unselectAllLabel] name the buttons under a list of checkboxes: two or more checkboxes and nothing
+ * else in one group or in the form. The buttons change only these checkboxes, as `UiDslOptPaneRenderer.renderForm` does.
  */
 @Serializable
 data class EditOptionsParams(
@@ -305,6 +308,8 @@ data class EditOptionsParams(
     val cancelLabel: String,
     val addLabel: String,
     val removeLabel: String,
+    val selectAllLabel: String? = null,
+    val unselectAllLabel: String? = null,
     val preview: EditOptionsPreview? = null,
     val sessionId: Long? = null,
 )
@@ -468,6 +473,8 @@ internal suspend fun executeEditOptions(
                 cancelLabel = LspServerBundle.message("edit.options.action.cancel"),
                 addLabel = LspServerBundle.message("edit.options.action.add"),
                 removeLabel = LspServerBundle.message("edit.options.action.remove"),
+                selectAllLabel = LspServerBundle.message("edit.options.action.select.all"),
+                unselectAllLabel = LspServerBundle.message("edit.options.action.unselect.all"),
                 preview = preview,
                 sessionId = command.sessionId.takeIf { preview != null },
             ),

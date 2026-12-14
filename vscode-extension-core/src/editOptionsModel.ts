@@ -120,6 +120,12 @@ export type EditOptionsParams = {
   cancelLabel: string;
   addLabel: string;
   removeLabel: string;
+  /**
+   * The labels of the buttons under a list of checkboxes, see `FormRenderer.componentsWithSelectAll`.
+   * An older server sends none.
+   */
+  selectAllLabel?: string | null;
+  unselectAllLabel?: string | null;
   /** A text under the controls that shows what the values of the form give. The user cannot edit it. */
   preview?: { label: string; text: string } | null;
   /** The id of a form with a preview. The server answers the text of the preview for this id and new values. */
@@ -176,7 +182,7 @@ export type RenderOptions = {
  */
 export function renderEditOptionsHtml(params: EditOptionsParams, options: RenderOptions): string {
   const renderer = new FormRenderer(params);
-  const body = renderer.components(params.components);
+  const body = renderer.componentsWithSelectAll(params.components);
   const preview = params.preview
     ? `<div class="block-label" id="preview-label">${escapeHtml(params.preview.label)}</div>\n` +
       `<pre class="preview" id="preview" role="note" aria-labelledby="preview-label">${escapeHtml(params.preview.text)}</pre>\n`
@@ -228,6 +234,26 @@ class FormRenderer {
 
   components(components: OptionComponent[]): string {
     return components.map((component) => this.component(component)).join('\n');
+  }
+
+  /**
+   * Renders the components of the form or of a group. A list of checkboxes, two or more checkboxes and nothing else,
+   * gets "Select all" and "Unselect all" under it, as `UiDslOptPaneRenderer.renderForm` does in the IDE. The buttons
+   * change only the checkboxes of the list. A checkbox under one of them keeps its state.
+   *
+   * For example, the buttons of the list `foo()`, `bar()` choose both members, and not "Make abstract" under `foo()`.
+   */
+  componentsWithSelectAll(components: OptionComponent[]): string {
+    const { selectAllLabel, unselectAllLabel } = this.params;
+    const isCheckboxList =
+      components.length > 1 && components.every((component) => component.kind === 'checkbox');
+    if (!isCheckboxList || !selectAllLabel || !unselectAllLabel) return this.components(components);
+    const buttons =
+      `<div class="row">` +
+      `<button type="button" class="secondary select-all" data-selected="true">${escapeHtml(selectAllLabel)}</button>` +
+      `<button type="button" class="secondary select-all" data-selected="false">${escapeHtml(unselectAllLabel)}</button>` +
+      `</div>`;
+    return `<div class="checkbox-list">\n${this.components(components)}\n${buttons}\n</div>`;
   }
 
   private component(component: OptionComponent): string {
@@ -303,7 +329,7 @@ class FormRenderer {
       case 'group':
         return component.columnLabels
           ? this.grid(component.label, component.columnLabels, component.children)
-          : `<fieldset><legend>${escapeHtml(component.label)}</legend>\n${this.components(component.children)}\n</fieldset>`;
+          : `<fieldset><legend>${escapeHtml(component.label)}</legend>\n${this.componentsWithSelectAll(component.children)}\n</fieldset>`;
       case 'horizontalStack':
         return `<div class="stack">\n${this.components(component.children)}\n</div>`;
       case 'separator':
@@ -692,6 +718,7 @@ input[type="text"], input[type="number"], textarea, select {
   border: 1px solid var(--vscode-input-border, transparent); padding: 3px 6px; font-family: inherit; font-size: inherit;
 }
 input[type="text"]:not([size]) { min-width: 300px; }
+.row > input[type="text"]:not([size]) { flex: 1 1 120px; min-width: 120px; max-width: 300px; }
 textarea { width: 100%; max-width: 600px; box-sizing: border-box; }
 input:focus, textarea:focus, select:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 input[type="checkbox"]:focus, input[type="radio"]:focus { outline-offset: 2px; }
@@ -859,6 +886,14 @@ const FORM_SCRIPT = `
       updateMoveButtons();
       // A row at the edge of the table has its other move button for the focus.
       (target.disabled ? row.querySelector('.move-row:not(:disabled)') : target)?.focus();
+    } else if (target.classList.contains('select-all')) {
+      // Only the checkboxes of the list itself: a checkbox under one of them keeps its state.
+      const selected = target.dataset.selected === 'true';
+      for (const box of target.closest('.checkbox-list').querySelectorAll(':scope > .row > input[type="checkbox"]')) {
+        if (box.checked === selected) continue;
+        box.checked = selected;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     } else if (target.classList.contains('tab')) {
       const tabSet = target.closest('.tab-set');
       for (const tab of tabSet.querySelectorAll(':scope > .tab-headers > .tab')) tab.classList.toggle('selected', tab === target);

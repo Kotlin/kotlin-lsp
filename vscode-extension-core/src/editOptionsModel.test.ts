@@ -566,6 +566,71 @@ test('renders a group without column labels as before', () => {
   assert.doesNotMatch(html, /class="grid"/);
 });
 
+test('puts the select all buttons under a list of checkboxes, and not under a checkbox inside it', () => {
+  const html = renderEditOptionsHtml(
+    params({
+      components: [
+        {
+          kind: 'group',
+          label: 'Members',
+          children: [
+            {
+              kind: 'checkbox',
+              bindId: 'foo',
+              label: 'foo()',
+              children: [{ kind: 'checkbox', bindId: 'abstract', label: 'Make abstract' }],
+            },
+            { kind: 'checkbox', bindId: 'bar', label: 'bar()' },
+          ],
+        },
+      ],
+      values: { foo: true, abstract: false, bar: false },
+      selectAllLabel: 'Select all',
+      unselectAllLabel: 'Unselect all',
+    }),
+    { nonce: 'n0' },
+  );
+
+  assert.equal(
+    html.match(/<fieldset>[\s\S]*<\/fieldset>/)?.[0],
+    [
+      '<fieldset><legend>Members</legend>',
+      '<div class="checkbox-list">',
+      '<div class="row"><input type="checkbox" id="c0" data-bind="foo" data-kind="checkbox" checked><label for="c0">foo()</label></div>',
+      '<div class="children" data-parent="c0">',
+      '<div class="row"><input type="checkbox" id="c1" data-bind="abstract" data-kind="checkbox"><label for="c1">Make abstract</label></div>',
+      '</div>',
+      '<div class="row"><input type="checkbox" id="c2" data-bind="bar" data-kind="checkbox"><label for="c2">bar()</label></div>',
+      '<div class="row">' +
+        '<button type="button" class="secondary select-all" data-selected="true">Select all</button>' +
+        '<button type="button" class="secondary select-all" data-selected="false">Unselect all</button>' +
+        '</div>',
+      '</div>',
+      '</fieldset>',
+    ].join('\n'),
+  );
+});
+
+test('shows no select all buttons for one checkbox, for a checkbox among other controls, or without the labels', () => {
+  const checkboxes: EditOptionsParams['components'] = [
+    { kind: 'checkbox', bindId: 'a', label: 'a' },
+    { kind: 'checkbox', bindId: 'b', label: 'b' },
+  ];
+  const labels = { selectAllLabel: 'Select all', unselectAllLabel: 'Unselect all' };
+  const forms = [
+    params({ components: [checkboxes[0]], ...labels }),
+    params({
+      components: [...checkboxes, { kind: 'string', bindId: 's', prefix: 'S:', suffix: '' }],
+      ...labels,
+    }),
+    params({ components: checkboxes }),
+  ];
+
+  for (const form of forms) {
+    assert.doesNotMatch(renderEditOptionsHtml(form, { nonce: 'n0' }), /class="checkbox-list"/);
+  }
+});
+
 test('accepts only well-formed messages of the webview', () => {
   assert.deepEqual(parseEditOptionsMessage({ type: 'cancel' }), { type: 'cancel' });
   assert.deepEqual(
