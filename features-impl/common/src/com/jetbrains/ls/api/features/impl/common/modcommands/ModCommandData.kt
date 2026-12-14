@@ -94,7 +94,6 @@ import kotlinx.serialization.json.JsonElement
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Base64
 
 private val LOG = logger<ModCommandData>()
 
@@ -186,9 +185,6 @@ sealed class ModCommandData {
 
             @Serializable
             data class Text(val text: String) : Content
-
-            @Serializable
-            data class Binary(val base64: String) : Content
         }
     }
 
@@ -405,7 +401,11 @@ sealed class ModCommandData {
                 command.file.url.toFileUrl(), when (val c = command.content) {
                     is ModCreateFile.Directory -> CreateFile.Content.Directory
                     is ModCreateFile.Text -> CreateFile.Content.Text(c.text)
-                    is ModCreateFile.Binary -> CreateFile.Content.Binary(Base64.getEncoder().encodeToString(c.bytes))
+                    // A WorkspaceEdit carries only text.
+                    is ModCreateFile.Binary -> return DisplayMessage(
+                        LspServerBundle.message("error.binary.file.not.supported", command.file.name),
+                        ModDisplayMessage.MessageKind.ERROR,
+                    )
                 }
             )
 
@@ -694,8 +694,6 @@ internal suspend fun executeStep(command: ModCommandData, client: LspClient, buf
                 }
                 // Skip directory creation commands. Subsequent 'create file' or 'move file' command will create missing directories anyway.
                 is ModCommandData.CreateFile.Content.Directory -> {}
-
-                else -> error("Unsupported content ${command.content}")
             }
         }
 
