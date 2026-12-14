@@ -8,6 +8,7 @@ import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.Position
 import com.jetbrains.lsp.protocol.Range
 import com.jetbrains.lsp.protocol.TextDocumentIdentifier
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
@@ -43,6 +44,9 @@ interface LSExpressionTypeProvider : LSConfigurationEntry {
 object LSExpressionType {
     context(configuration: LSConfiguration, server: LSServer, handlerContext: LspHandlerContext)
     suspend fun getExpressionTypes(params: ExpressionTypeParams): List<ExpressionType>? {
-        return configuration.entries<LSExpressionTypeProvider>().firstNotNullOfOrNull { it.getExpressionTypes(params) }
+        // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
+        return withContext(configuration) {
+            configuration.entries<LSExpressionTypeProvider>().firstNotNullOfOrNull { it.getExpressionTypes(params) }
+        }
     }
 }
