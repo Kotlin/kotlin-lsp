@@ -23,4 +23,15 @@ object ExtractActionKind {
      * Action kind to extract constant via a hot key
      */
     val RefactorExtractConstant: CodeActionKind = CodeActionKind("refactor.extract.constant")
+
+    /**
+     * Action kind to extract parameter via a hot key
+     */
+    val RefactorExtractParameter: CodeActionKind = CodeActionKind("refactor.extract.parameter")
+
+    /**
+     * Action kind of Introduce Functional Variable, apart from [RefactorExtractVariable] so that the hot key of a variable offers only the
+     * variable
+     */
+    val RefactorExtractFunctionalVariable: CodeActionKind = CodeActionKind("refactor.extract.functionalVariable")
 }
