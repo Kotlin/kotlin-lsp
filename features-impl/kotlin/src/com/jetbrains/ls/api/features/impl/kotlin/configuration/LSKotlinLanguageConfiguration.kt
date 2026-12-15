@@ -57,6 +57,7 @@ import com.jetbrains.ls.api.features.impl.kotlin.diagnostics.kotlinIntentionBlac
 import com.jetbrains.ls.api.features.impl.kotlin.diagnostics.kotlinQuickFixBlacklist
 import com.jetbrains.ls.api.features.impl.kotlin.extract.LSKotlinExtractFunctionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.extract.LSKotlinExtractVariableProvider
+import com.jetbrains.ls.api.features.impl.kotlin.extract.createKotlinIntroduceLambdaParameterAction
 import com.jetbrains.ls.api.features.impl.kotlin.extract.createKotlinIntroduceParameterAction
 import com.jetbrains.ls.api.features.impl.kotlin.hover.LSKotlinHoverProvider
 import com.jetbrains.ls.api.features.impl.kotlin.inheritedMembers.LSKotlinInheritedMembersProvider
@@ -129,6 +130,9 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         LSKotlinExtractVariableProvider,
         LSKotlinExtractFunctionProvider,
         LSCommonIntroduceParameterProvider(setOf(LSKotlinLanguage), ExtractActionKind.RefactorExtractParameter, ::createKotlinIntroduceParameterAction),
+        LSCommonIntroduceParameterProvider(
+            setOf(LSKotlinLanguage), ExtractActionKind.RefactorExtractFunctionalParameter, ::createKotlinIntroduceLambdaParameterAction,
+        ),
         LSSurroundWithCodeActionProvider(setOf(LSKotlinLanguage)),
         LSCommonSafeDeleteProvider(setOf(LSKotlinLanguage)),
         LSKotlinPullUpProvider,
