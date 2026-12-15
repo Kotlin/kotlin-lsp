@@ -85,6 +85,9 @@ import org.jetbrains.kotlin.idea.refactoring.copy.getCopyableElement
 import org.jetbrains.kotlin.psi.KtImportList
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 
+/** The file extension of a Kotlin script, such as `build.gradle.kts`. */
+private const val KOTLIN_SCRIPT_EXTENSION: String = "kts"
+
 val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
     entries = listOf(
         WorkspaceComponentEntry { KotlinWorkspaceComponent },
@@ -117,7 +120,10 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
             intentionBlacklist = kotlinIntentionBlacklist,
             quickFixBlacklist = kotlinQuickFixBlacklist,
             // A script that gets no diagnostics gets no intentions. Without a script entity, their analysis overflows the stack (LSP-2680)
-            fileFilter = { psiFile -> !psiFile.name.endsWith(".kts") || ProblemHighlightFilter.shouldHighlightFile(psiFile) },
+            fileFilter = { psiFile ->
+                val isScript = psiFile.name.endsWith(".$KOTLIN_SCRIPT_EXTENSION")
+                !isScript || ProblemHighlightFilter.shouldHighlightFile(psiFile)
+            },
             converter = kotlinIntentionConverter()
         ),
         LSCommonSyntaxErrorDiagnosticProvider(setOf(LSKotlinLanguage)),
