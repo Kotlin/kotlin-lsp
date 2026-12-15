@@ -24,8 +24,7 @@ interface LSLanguageSpecificConfigurationEntry : LSConfigurationEntry {
 
 /**
  * Registers a build tool. Its id is [BuildToolDriver.type]; [order] is a `LoadingOrder` string
- * (`first`, `last`, `after <id>`, ...). A driver that is a `CheckoutBuildDriver` registers here too and
- * starts once per workspace instead of per import folder.
+ * (`first`, `last`, `after <id>`, ...).
  */
 class BuildToolDriverEntry(
     val driver: BuildToolDriver,

@@ -9,7 +9,6 @@ import com.jetbrains.ls.buildtool.api.run.failedRunHandle
 import fleet.util.async.Resource
 import fleet.util.async.resourceOf
 import kotlinx.coroutines.flow.Flow
-import java.nio.file.Path
 
 /**
  * Inputs of one [BuildTool.sync]: the [virtualFileUrlManager] the cycle commits its models with. Passed per sync
@@ -67,26 +66,4 @@ interface BuildTool {
      */
     fun run(request: RunRequest): Resource<RunHandle> =
         resourceOf(failedRunHandle(UnsupportedRunException("This build tool does not run a program")))
-}
-
-/**
- * A [BuildTool] present in the checkout that did not import the workspace but can compile its modules: the JPS
- * modules of a checkout that also carries jps-to-bazel `BUILD` files. Started by its `CheckoutBuildDriver`.
- *
- * Asked only for modules no build tool imported (`RunTools.toolFor` answered `null`), and only by the explicit
- * Build Project / Build Module requests — never for a launch or a test run, whose classpath the JPS output paths
- * provide. A checkout tool that answered a test run would route the tests to *its* runner, which is not how the
- * workspace was imported. Several may be registered; the caller asks them in registration order and the first one
- * [presentAt] the root builds it.
- *
- * [run] takes [com.jetbrains.ls.buildtool.api.run.RunTask.Build] only. The tool sees no workspace module, so the
- * unit's `projectPath` is the module name, resolved through `BuildToolDriverContext.entityStorage`; an empty unit
- * builds every module no tool imported, under every root the tool is present at.
- */
-interface CheckoutBuildTool : BuildTool {
-    /**
-     * Whether this tool is present in the checkout at [root]. Called under a read action, so this is a cheap file
-     * check (the tool's marker files at the root), never a resolution.
-     */
-    fun presentAt(root: Path): Boolean
 }
