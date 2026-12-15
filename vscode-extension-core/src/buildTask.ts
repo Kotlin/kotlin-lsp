@@ -150,12 +150,7 @@ async function runBuild(
     ? file && client.code2ProtocolConverter.asUri(file)
     : activeEditorProtocolUri(client);
   try {
-    const response = await runServerBuild(
-      client,
-      { uri, checkoutTools: true },
-      (output) => line(output.line),
-      token,
-    );
+    const response = await runServerBuild(client, { uri }, (output) => line(output.line), token);
     if (response.reason) line(response.reason);
     closeEmitter.fire(buildTaskExitCode(response));
   } catch (e) {

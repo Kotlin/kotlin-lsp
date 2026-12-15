@@ -767,7 +767,7 @@
                   "label": "Configured project",
                   "description": "Project workspace root or build file and the build tool to use to import the project.",
                   "body": {
-                    "type": "${1|gradle,maven,bazel,jps,gomodules,gomodules-recursive-scan,json|}",
+                    "type": "${1|gradle,maven,bazel,jps,monorepo,gomodules,gomodules-recursive-scan,json|}",
                     "path": "${2:path/to/project}"
                   }
                 }
@@ -775,12 +775,13 @@
               "properties": {
                 "type": {
                   "type": "string",
-                  "markdownDescription": "Build system or project format used to import and analyze this project. Possible values: `gradle`, `maven`, `bazel`, `jps`, `gomodules`, `gomodules-recursive-scan`, `json`.",
+                  "markdownDescription": "Build system or project format used to import and analyze this project. Possible values: `gradle`, `maven`, `bazel`, `jps`, `monorepo`, `gomodules`, `gomodules-recursive-scan`, `json`.",
                   "enum": [
                     "gradle",
                     "maven",
                     "bazel",
                     "jps",
+                    "monorepo",
                     "gomodules",
                     "gomodules-recursive-scan",
                     "json"

@@ -39,8 +39,6 @@ export interface BuildArgs {
   testScope?: boolean;
   /** The id the output lines of this build carry, so several builds tell their lines apart. */
   buildId: string;
-  /** Whether a module no build tool imported may be built by a tool present in the checkout. */
-  checkoutTools?: boolean;
 }
 
 /** One line of a build's output; see the server's `BuildOutputParams`. */
