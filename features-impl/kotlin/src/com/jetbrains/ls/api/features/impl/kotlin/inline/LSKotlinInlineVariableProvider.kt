@@ -8,9 +8,6 @@ import com.intellij.openapi.util.Ref
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import com.intellij.psi.search.LocalSearchScope
-import com.intellij.psi.search.searches.ReferencesSearch
-import com.intellij.refactoring.RefactoringBundle
 import com.intellij.refactoring.actions.BaseRefactoringAction
 import com.intellij.refactoring.listeners.RefactoringEventData
 import com.intellij.refactoring.listeners.impl.RefactoringTransaction
@@ -96,8 +93,9 @@ internal object LSKotlinInlineVariableProvider : LSCodeActionProvider, LSCommand
         val action = server.withAnalysisContextAndFileSettings(documentUri.uri) {
             readAction {
                 val property = findProperty(documentUri, params.range) ?: return@readAction null
-                when (AbstractKotlinInlinePropertyProcessor.extractInitialization(property).initializerOrNull) {
-                    null -> errorAction(cannotInlineMessage(property), property.containingFile.virtualFile?.url)
+                val initialization = AbstractKotlinInlinePropertyProcessor.extractInitialization(property)
+                when (initialization.initializerOrNull) {
+                    null -> errorAction(initialization.error, property.containingFile.virtualFile?.url)
                     else -> inlineAction(documentUri, params.range, stampOf(documentUri) ?: return@readAction null)
                 }
             }
@@ -169,8 +167,8 @@ internal object LSKotlinInlineVariableProvider : LSCodeActionProvider, LSCommand
     context(analysisContext: LSAnalysisContext)
     private fun prepare(documentUri: DocumentUri, range: Range): Prepared? {
         val property = findProperty(documentUri, range) ?: return null
-        val initializer = AbstractKotlinInlinePropertyProcessor.extractInitialization(property).initializerOrNull
-            ?: return Prepared.CannotInline(cannotInlineMessage(property))
+        val initialization = AbstractKotlinInlinePropertyProcessor.extractInitialization(property)
+        val initializer = initialization.initializerOrNull ?: return Prepared.CannotInline(initialization.error)
         val isWhenSubjectVariable = (property.parent as? KtWhenExpression)?.subjectVariable == property
         val processor = KotlinInlinePropertyProcessor(
             declaration = property,
@@ -178,7 +176,6 @@ internal object LSKotlinInlineVariableProvider : LSCodeActionProvider, LSCommand
             inlineThisOnly = false,
             deleteAfter = true,
             isWhenSubjectVariable = isWhenSubjectVariable,
-            editor = null,
             statementToDelete = initializer.assignment,
             project = analysisContext.project,
         )
@@ -199,28 +196,6 @@ internal object LSKotlinInlineVariableProvider : LSCodeActionProvider, LSCommand
         val property = candidate as? KtProperty ?: return null
         if (!property.isLocal || property.name == null) return null
         return property
-    }
-
-    private fun cannotInlineMessage(property: KtProperty): @Nls String {
-        val name = property.name.toString()
-        val reason = when {
-            hasWriteUsages(property) -> RefactoringBundle.message("variable.has.no.dominating.definition", name)
-            else -> RefactoringBundle.message("variable.has.no.initializer", name)
-        }
-        return RefactoringBundle.getCannotRefactorMessage(reason)
-    }
-
-    /**
-     * Repeats the write-usage scan of [AbstractKotlinInlinePropertyProcessor.extractInitialization],
-     * which does not expose its error message.
-     */
-    private fun hasWriteUsages(property: KtProperty): Boolean {
-        if (property.initializer != null) return true
-        val definitionScope = property.parent ?: return false
-        return ReferencesSearch.search(property, LocalSearchScope(definitionScope)).anyMatch { reference ->
-            val expression = (reference.element as? KtExpression)?.getQualifiedExpressionForSelectorOrThis()
-            expression != null && expression.readWriteAccess(useResolveForReadWrite = true) != ReferenceAccess.READ
-        }
     }
 
     /** Must run in a read action. The message describes the text of [fileUrl], so the action is stamped with it. */

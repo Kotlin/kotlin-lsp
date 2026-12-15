@@ -111,7 +111,6 @@ internal object LSKotlinInlineFunctionProvider :
                 reference = context.reference,
                 inlineThisOnly = context.inlineThisOnly,
                 deleteAfter = context.deleteAfter,
-                editor = null,
                 project = project,
             )
         }
