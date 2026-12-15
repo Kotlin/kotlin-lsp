@@ -30,6 +30,8 @@ import com.jetbrains.ls.api.features.impl.common.diagnostics.LSCommonInspectionO
 import com.jetbrains.ls.api.features.impl.common.diagnostics.LSCommonIntentionFixesCodeActionProvider
 import com.jetbrains.ls.api.features.impl.common.diagnostics.LSCommonSyntaxErrorDiagnosticProvider
 import com.jetbrains.ls.api.features.impl.common.documentHighlight.LSCommonDocumentHighlightProvider
+import com.jetbrains.ls.api.features.impl.common.extract.ExtractActionKind
+import com.jetbrains.ls.api.features.impl.common.extract.LSCommonIntroduceParameterProvider
 import com.jetbrains.ls.api.features.impl.common.foldingRange.LSCommonFoldingRangeProvider
 import com.jetbrains.ls.api.features.impl.common.formatting.LSCommonFormattingProvider
 import com.jetbrains.ls.api.features.impl.common.implementation.LSCommonImplementationProvider
@@ -55,6 +57,7 @@ import com.jetbrains.ls.api.features.impl.kotlin.diagnostics.kotlinIntentionBlac
 import com.jetbrains.ls.api.features.impl.kotlin.diagnostics.kotlinQuickFixBlacklist
 import com.jetbrains.ls.api.features.impl.kotlin.extract.LSKotlinExtractFunctionProvider
 import com.jetbrains.ls.api.features.impl.kotlin.extract.LSKotlinExtractVariableProvider
+import com.jetbrains.ls.api.features.impl.kotlin.extract.createKotlinIntroduceParameterAction
 import com.jetbrains.ls.api.features.impl.kotlin.hover.LSKotlinHoverProvider
 import com.jetbrains.ls.api.features.impl.kotlin.inheritedMembers.LSKotlinInheritedMembersProvider
 import com.jetbrains.ls.api.features.impl.kotlin.inlayHints.LSKotlinInlayHintsProvider
@@ -125,6 +128,7 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         LSKotlinInlineFunctionProvider,
         LSKotlinExtractVariableProvider,
         LSKotlinExtractFunctionProvider,
+        LSCommonIntroduceParameterProvider(setOf(LSKotlinLanguage), ExtractActionKind.RefactorExtractParameter, ::createKotlinIntroduceParameterAction),
         LSSurroundWithCodeActionProvider(setOf(LSKotlinLanguage)),
         LSCommonSafeDeleteProvider(setOf(LSKotlinLanguage)),
         LSKotlinPullUpProvider,
