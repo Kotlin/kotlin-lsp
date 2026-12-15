@@ -88,7 +88,7 @@ sealed class LazyFix(
      */
     class OfAction(
         override val name: String,
-        private val action: ModCommandAction,
+        val action: ModCommandAction,
         context: ActionContext,
         override val priority: PriorityAction.Priority? = null,
         private val findsFileAgain: Boolean = false,

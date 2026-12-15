@@ -9,6 +9,7 @@ import com.intellij.modcommand.ModCommandAction
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.diagnostic.getOrHandleException
 import com.intellij.openapi.diagnostic.logger
+import com.intellij.refactoring.modplan.ModPlanCommandAction
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 
@@ -44,7 +45,8 @@ data class FlattenedModCommand(val choiceNames: List<String>, val command: ModCo
  * A client without `lazyIntentions` gets the fix performed here, and [ModCommand.toModCommandFixes] converts
  * what it produced. That is also the only way to offer a [ModChooseAction] to a client which cannot show one
  * (see https://github.com/microsoft/language-server-protocol/issues/994): the choice tree can only be expanded
- * by performing it, so it is flattened into one fix per choice.
+ * by performing it, so it is flattened into one fix per choice. A fix of a [ModPlanCommandAction] is not offered to such a client:
+ * performing it is the search of a refactoring, such as the duplicates of a string literal in the whole project, on every analysis.
  */
 context(server: LSServer)
 fun LazyFix.toModCommandFixes(maxFlattenedFixes: Int = DEFAULT_MAX_FLATTENED_FIXES): List<ModCommandFix> {
@@ -58,6 +60,7 @@ fun LazyFix.toModCommandFixes(maxFlattenedFixes: Int = DEFAULT_MAX_FLATTENED_FIX
         val action = registerLazyFixes(server, virtualFile, listOf(this)).single()
         return listOf(ModCommandFix(name, action, priority))
     }
+    if (this is LazyFix.OfAction && action is ModPlanCommandAction) return emptyList()
     val performed = perform() ?: return emptyList()
     return performed.command.toModCommandFixes(name, performed.context, maxFlattenedFixes)
         .map { fix -> fix.copy(priority = priority) }
