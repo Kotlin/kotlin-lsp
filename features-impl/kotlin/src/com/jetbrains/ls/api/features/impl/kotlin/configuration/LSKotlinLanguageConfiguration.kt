@@ -6,6 +6,7 @@ import com.intellij.openapi.application.Application
 import com.intellij.openapi.project.Project
 import com.intellij.psi.ElementDescriptionUtil
 import com.intellij.psi.PsiComment
+import com.intellij.psi.PsiFile
 import com.intellij.usageView.UsageViewTypeLocation
 import com.jetbrains.analyzer.api.AnalyzerContextKind
 import com.jetbrains.analyzer.api.AnalyzerFileSystems
@@ -20,6 +21,7 @@ import com.jetbrains.analyzer.kotlin.kotlinPlugin
 import com.jetbrains.ls.api.core.util.TargetKind
 import com.jetbrains.ls.api.features.KotlinFirCacheEntry
 import com.jetbrains.ls.api.features.WorkspaceComponentEntry
+import com.jetbrains.ls.api.features.codeActions.LSCodeActionFileFilter
 import com.jetbrains.ls.api.features.impl.common.codeLens.LSRelatedItemsCodeLensProvider
 import com.jetbrains.ls.api.features.impl.common.copy.LSCommonCopyProvider
 import com.jetbrains.ls.api.features.impl.common.definitions.LSCommonDefinitionProvider
@@ -88,10 +90,18 @@ import org.jetbrains.kotlin.psi.KtNamedDeclaration
 /** The file extension of a Kotlin script, such as `build.gradle.kts`. */
 private const val KOTLIN_SCRIPT_EXTENSION: String = "kts"
 
+/**
+ * False for a Kotlin script that gets no diagnostics, such as a script without a script entity.
+ * The analysis of such a script overflows the stack (LSP-2680), so the script gets no code actions.
+ */
+private fun isAnalyzedKotlinFile(psiFile: PsiFile): Boolean =
+    !psiFile.name.endsWith(".$KOTLIN_SCRIPT_EXTENSION") || ProblemHighlightFilter.shouldHighlightFile(psiFile)
+
 val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
     entries = listOf(
         WorkspaceComponentEntry { KotlinWorkspaceComponent },
         KotlinFirCacheEntry { KotlinFirCacheImpl.new() },
+        LSCodeActionFileFilter(setOf(LSKotlinLanguage), ::isAnalyzedKotlinFile),
         LSKotlinOrganizeImportsCodeActionProvider,
         LSKotlinAddMissingImportsCodeActionProvider,
         LSKotlinCompletionProvider,
@@ -119,11 +129,6 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
             inspectionProfilePatcher = kotlinInspectionPatcher,
             intentionBlacklist = kotlinIntentionBlacklist,
             quickFixBlacklist = kotlinQuickFixBlacklist,
-            // A script that gets no diagnostics gets no intentions. Without a script entity, their analysis overflows the stack (LSP-2680)
-            fileFilter = { psiFile ->
-                val isScript = psiFile.name.endsWith(".$KOTLIN_SCRIPT_EXTENSION")
-                !isScript || ProblemHighlightFilter.shouldHighlightFile(psiFile)
-            },
             converter = kotlinIntentionConverter()
         ),
         LSCommonSyntaxErrorDiagnosticProvider(setOf(LSKotlinLanguage)),
