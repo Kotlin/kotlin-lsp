@@ -17,6 +17,7 @@ import com.intellij.psi.util.PsiFormatUtil.formatMethod
 import com.intellij.psi.util.PsiFormatUtilBase
 import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.features.LspServerBundle
 import com.jetbrains.ls.api.features.impl.common.hover.LSHoverProviderBase
 import com.jetbrains.ls.api.features.impl.common.hover.markdownMultilineCode
 import com.jetbrains.ls.api.core.util.getLspLocationForDefinition
@@ -33,7 +34,7 @@ open class LSJavaHoverProvider : LSHoverProviderBase() {
         val documentation = LSMarkdownDocProvider.getMarkdownDoc(target)
 
         return buildString {
-            links(target, from, offset)?.let { appendLine(it) }
+            links(target, from, offset)?.let { append(it).append("\n\n") }
             documentation?.let { appendLine(it) }
             if (target.language != JavaLanguage.INSTANCE) {
                 val renderedDeclaration = render(target) ?: return null
@@ -50,11 +51,14 @@ open class LSJavaHoverProvider : LSHoverProviderBase() {
                     val superMethods = element.findSuperMethods()
                     when (superMethods.size) {
                         0 -> null
-                        1 -> "[Go to Super Method](${makeLinkTo(superMethods.single()) ?: return null})"
-                        else -> "Go to Super Method: " +
-                                superMethods.map { m ->
-                                    "[${m.containingClass?.name ?: "???"}](${makeLinkTo(m) ?: return null})"
-                                }.sorted().joinToString(" | ", "[", "]")
+                        1 -> "[${LspServerBundle.message("hover.go.to.super.method")}](${makeLinkTo(superMethods.single()) ?: return null})"
+                        else -> LspServerBundle.message(
+                            "hover.go.to.super.method.choose",
+                            superMethods.map { m ->
+                                val className = m.containingClass?.name ?: LspServerBundle.message("hover.go.to.super.method.unknown.class")
+                                "[$className](${makeLinkTo(m) ?: return null})"
+                            }.sorted().joinToString(" | ", "[", "]"),
+                        )
                     }
                 }
             }
