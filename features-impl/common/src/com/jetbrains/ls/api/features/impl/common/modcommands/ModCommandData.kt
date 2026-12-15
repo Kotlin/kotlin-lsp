@@ -85,8 +85,6 @@ import com.jetbrains.lsp.protocol.TextDocumentEdit
 import com.jetbrains.lsp.protocol.TextEdit
 import com.jetbrains.lsp.protocol.Window
 import com.jetbrains.lsp.protocol.WorkspaceEdit
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
@@ -218,16 +216,9 @@ sealed class ModCommandData {
 
     /**
      * @param message message in plain text (no formatting/HTML is supported there)
-     * @param editorHint the client shows the message as an editor hint, see [ShowHintNotification]; omitted when false
      */
-    @OptIn(ExperimentalSerializationApi::class)
     @Serializable
-    data class DisplayMessage(
-        val message: String,
-        val messageKind: ModDisplayMessage.MessageKind,
-        @EncodeDefault(EncodeDefault.Mode.NEVER)
-        val editorHint: Boolean = false,
-    ) : ModCommandData()
+    data class DisplayMessage(val message: String, val messageKind: ModDisplayMessage.MessageKind) : ModCommandData()
 
     @Serializable
     data class CopyToClipboard(val content: String) : ModCommandData()
@@ -414,8 +405,7 @@ sealed class ModCommandData {
             // A file outside the index of the server is not in its virtual file system, so a command addresses it by a
             // `mock` file of the same path.
             is ModUpdateFileText -> UpdateFileText(command.file.url.toFileUrl(), command.toEdits())
-            is ModDisplayMessage ->
-                DisplayMessage(command.messageText, command.kind, server?.config?.clientSupportsEditorHint == true)
+            is ModDisplayMessage -> DisplayMessage(command.messageText, command.kind)
             // Relies on the custom `intellij/copyToClipboard` notification, so only clients,
             // which declare `copyToClipboard` can handle it; abort for the others.
             is ModCopyToClipboard -> when {
@@ -665,7 +655,7 @@ suspend fun executeCommandForEdit(command: ModCommandData, client: LspClient): W
 /**
  * Executes [command] as one step of [executeCommand]. An edit goes to [buffer], and the step does not send it.
  */
-context(_: LSServer, _: LSAnalysisContext)
+context(server: LSServer, _: LSAnalysisContext)
 internal suspend fun executeStep(command: ModCommandData, client: LspClient, buffer: PendingWorkspaceEdit): Boolean {
     suspend fun versionedEdit(fileUrl: String, sourceText: CharSequence, edits: List<TextEdit>): TextDocumentEdit =
         client.versionedEdit(fileUrl, sourceText, edits, buffer.sentVersions[fileUrl]).also { edit ->
@@ -799,7 +789,7 @@ internal suspend fun executeStep(command: ModCommandData, client: LspClient, buf
                 ModDisplayMessage.MessageKind.ERROR -> MessageType.Error
                 ModDisplayMessage.MessageKind.INFORMATION -> MessageType.Info
             }
-            if (command.editorHint) {
+            if (server.config.clientSupportsEditorHint) {
                 client.notify(notificationType = ShowHintNotification, params = ShowMessageParams(type, command.message))
             }
             else {
