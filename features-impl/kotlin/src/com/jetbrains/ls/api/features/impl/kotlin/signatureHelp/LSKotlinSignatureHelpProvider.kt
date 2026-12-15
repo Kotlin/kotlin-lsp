@@ -56,7 +56,7 @@ internal object LSKotlinSignatureHelpProvider : LSSignatureHelpProvider {
     ): SignatureHelp? {
         val argumentList = handler.findElementForParameterInfo(ktFile, offset) ?: return null
 
-        val callInfos = handler.createCallInfos(argumentList, handler.getCurrentArgumentIndex(offset, argumentList)) ?: return null
+        val callInfos = handler.createCallInfos(argumentList)
         val signatures = callInfos.mapNotNull { info ->
             info.toSignatureInformation(handler, offset, argumentList, isSingleCandidate = callInfos.size == 1)
         }
