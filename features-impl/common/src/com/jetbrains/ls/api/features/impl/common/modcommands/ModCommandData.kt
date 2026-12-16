@@ -940,11 +940,12 @@ private suspend fun LspClient.sendEdits(buffer: PendingWorkspaceEdit) {
 /** Gives the [ModCommandFeatureUsageReporter] the triggered features of [buffer], and removes them from it. */
 context(analysisContext: LSAnalysisContext)
 private fun reportTriggeredFeatures(buffer: PendingWorkspaceEdit) {
-    val reporter = analysisContext.project.modCommandFeatureUsageReporter
-    for (feature in buffer.triggeredFeatures) {
-        reporter?.report(feature.featureId, Language.findLanguageByID(feature.languageId))
-    }
+    val triggeredFeatures = buffer.triggeredFeatures.toList()
     buffer.triggeredFeatures.clear()
+    val modCommandFeatureUsageReporter = analysisContext.project.modCommandFeatureUsageReporter ?: return
+    for ((val featureId, val languageId) in triggeredFeatures) {
+        modCommandFeatureUsageReporter.report(featureId, Language.findLanguageByID(languageId))
+    }
 }
 
 /**
