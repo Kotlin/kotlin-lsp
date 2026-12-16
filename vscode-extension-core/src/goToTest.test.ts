@@ -96,10 +96,9 @@ const TEST_PRODUCTS = [
   '../../../intellij-vscode/intellij-server-experimental/package.json',
 ];
 /**
- * `check-metadata-sync.mjs` copies the command into these products too.
- * Go by GoLand has the command under its own ID: `goland-server/src/manifest.test.ts` checks it.
+ * `check-metadata-sync.mjs` copies the command into the other products too, under their own IDs.
+ * `goland-server/src/manifest.test.ts` and `datagrip-server/tests/unit/manifest.test.ts` check it.
  */
-const OTHER_PRODUCTS = ['../../../intellij-vscode/datagrip-server/package.json'];
 
 describe('"Go to Test" in the product manifests', () => {
   test('a test product shows the button on a test result while the editor lacks one', () => {
@@ -112,8 +111,8 @@ describe('"Go to Test" in the product manifests', () => {
     }
   });
 
-  test('no product offers the command in the Command Palette', () => {
-    for (const path of [...TEST_PRODUCTS, ...OTHER_PRODUCTS]) {
+  test('no test product offers the command in the Command Palette', () => {
+    for (const path of TEST_PRODUCTS) {
       const item = readManifest(path).contributes.menus?.commandPalette?.find(
         (entry) => entry.command === GO_TO_TEST_COMMAND,
       );
@@ -141,23 +140,6 @@ describe('"Go to Test" in the product manifests', () => {
         assert.ok(item?.when?.includes(languages), `${path} ${menu}`);
         assert.ok(!item?.when?.includes('java') || languages !== 'kotlin', `${path} ${menu}`);
       }
-    }
-  });
-
-  test('a product without the request hides Go to Test from the editor', () => {
-    for (const path of OTHER_PRODUCTS) {
-      const menus = readManifest(path).contributes.menus;
-      const item = menus?.commandPalette?.find(
-        (entry) => entry.command === GO_TO_TEST_FROM_EDITOR_COMMAND,
-      );
-      assert.equal(item?.when, 'false', path);
-      assert.notEqual(
-        menus?.['editor/context']?.some(
-          (entry) => entry.command === GO_TO_TEST_FROM_EDITOR_COMMAND,
-        ),
-        true,
-        path,
-      );
     }
   });
 });

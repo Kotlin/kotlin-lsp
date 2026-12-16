@@ -168,10 +168,9 @@ const JVM_PRODUCTS = [
   '../../../intellij-vscode/intellij-server-experimental/package.json',
 ];
 /**
- * `check-metadata-sync.mjs` copies the command into these products too.
- * Go by GoLand has the command under its own ID: `goland-server/src/manifest.test.ts` checks it.
+ * `check-metadata-sync.mjs` copies the command into the other products too, under their own IDs.
+ * `goland-server/src/manifest.test.ts` and `datagrip-server/tests/unit/manifest.test.ts` check it.
  */
-const OTHER_PRODUCTS = ['../../../intellij-vscode/datagrip-server/package.json'];
 
 describe('"Go to Super" in the product manifests', () => {
   test('a JVM product shows Go to Super for the languages its server answers', () => {
@@ -183,19 +182,6 @@ describe('"Go to Super" in the product manifests', () => {
         assert.ok(item?.when?.includes(languages), `${path} ${menu}`);
         assert.ok(!item?.when?.includes('java') || languages !== 'kotlin', `${path} ${menu}`);
       }
-    }
-  });
-
-  test('another product hides Go to Super', () => {
-    for (const path of OTHER_PRODUCTS) {
-      const menus = readManifest(path).contributes.menus;
-      const item = menus?.commandPalette?.find((entry) => entry.command === GO_TO_SUPER_COMMAND);
-      assert.equal(item?.when, 'false', path);
-      assert.notEqual(
-        menus?.['editor/context']?.some((entry) => entry.command === GO_TO_SUPER_COMMAND),
-        true,
-        path,
-      );
     }
   });
 });

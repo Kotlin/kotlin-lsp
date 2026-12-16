@@ -653,21 +653,12 @@ const JVM_PRODUCTS = [
 ];
 
 /**
- * `check-metadata-sync.mjs` copies the command into these products too; they run no JVM debug session.
- * Go by GoLand has the command under its own ID: `goland-server/src/manifest.test.ts` checks it.
+ * `check-metadata-sync.mjs` copies the command into the other products too, under their own IDs;
+ * they run no JVM debug session. `goland-server/src/manifest.test.ts` and
+ * `datagrip-server/tests/unit/manifest.test.ts` check it.
  */
-const OTHER_PRODUCTS = ['../../../intellij-vscode/datagrip-server/package.json'];
 
 describe('"Reload Changed Classes" in the product manifests', () => {
-  test('a product without JVM debug sessions hides the copied command from the Command Palette', () => {
-    for (const path of OTHER_PRODUCTS) {
-      const item = readManifest(path).contributes.menus?.commandPalette?.find(
-        (entry) => entry.command === HOT_SWAP_COMMAND,
-      );
-      assert.equal(item?.when, 'false', path);
-    }
-  });
-
   test('the command is contributed with an icon', () => {
     for (const path of JVM_PRODUCTS) {
       const command = readManifest(path).contributes.commands?.find(

@@ -107,25 +107,19 @@ const JVM_PRODUCTS = [
 ];
 
 /**
- * `check-metadata-sync.mjs` copies the command into these products too; they run no JVM debug session.
- * Go by GoLand has the command under its own ID: `goland-server/src/manifest.test.ts` checks it.
+ * `check-metadata-sync.mjs` copies the command into the other products too, under their own IDs;
+ * they run no JVM debug session. `goland-server/src/manifest.test.ts` and
+ * `datagrip-server/tests/unit/manifest.test.ts` check it.
  */
-const OTHER_PRODUCTS = ['../../../intellij-vscode/datagrip-server/package.json'];
 
 describe('"Get Thread Dump" in the product manifests', () => {
-  test('every product contributes the command', () => {
-    for (const path of [...JVM_PRODUCTS, ...OTHER_PRODUCTS]) {
+  test('every JVM product contributes the command', () => {
+    for (const path of JVM_PRODUCTS) {
       const command = readManifest(path).contributes.commands?.find(
         (entry) => entry.command === THREAD_DUMP_COMMAND,
       );
       // The category is the product's brand, which `check-metadata-sync.mjs` writes.
       assert.equal(command?.title, 'Get Thread Dump', path);
-    }
-  });
-
-  test('a product without JVM debug sessions hides the copied command from the Command Palette', () => {
-    for (const path of OTHER_PRODUCTS) {
-      assert.equal(menuItem(path, 'commandPalette')?.when, 'false', path);
     }
   });
 
