@@ -4,17 +4,20 @@ package com.jetbrains.ls.api.features.impl.common.rename
 import com.intellij.codeInsight.TargetElementUtil
 import com.intellij.modcommand.ActionContext
 import com.intellij.openapi.application.readAction
+import com.intellij.openapi.editor.Document
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
 import com.intellij.psi.PsiDirectoryContainer
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiFileSystemItem
 import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.ReferenceRange
 import com.intellij.psi.util.PsiUtilCore
 import com.intellij.refactoring.modplan.ModPlanCommandAction
 import com.intellij.refactoring.modplan.ModPlanOptionValues
+import com.intellij.refactoring.modplan.rename.ModPlanInlineRename
 import com.intellij.refactoring.modplan.rename.ModPlanRenameOptions
 import com.intellij.refactoring.modplan.rename.ModPlanRenameRefactoring
 import com.intellij.refactoring.rename.HeadlessRenameFailure
@@ -37,6 +40,7 @@ import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
 import com.jetbrains.ls.api.features.impl.common.processors.doRefactoring
 import com.jetbrains.ls.api.features.impl.common.processors.failRenameIfRefused
 import com.jetbrains.ls.api.features.language.LSLanguage
+import com.jetbrains.ls.api.features.rename.InlineRenameData
 import com.jetbrains.ls.api.features.rename.LSRenameProvider
 import com.jetbrains.ls.api.features.textEdits.TextEditsComputer.DiffGranularity
 import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
@@ -48,6 +52,8 @@ import com.jetbrains.lsp.protocol.FileRename
 import com.jetbrains.lsp.protocol.PrepareRenameParams
 import com.jetbrains.lsp.protocol.PrepareRenameResult
 import com.jetbrains.lsp.protocol.RenameParams
+import com.jetbrains.lsp.protocol.RenameParamsIntellij
+import com.jetbrains.lsp.protocol.URI
 import com.jetbrains.lsp.protocol.WorkspaceEdit
 
 abstract class LSRenameProviderBase(
@@ -107,8 +113,12 @@ abstract class LSRenameProviderBase(
      */
     context(server: LSServer, handlerContext: LspHandlerContext)
     private suspend fun renameWithModCommand(params: RenameParams): WorkspaceEdit? =
-        server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
-            val command = readAction { renameCommand(params) } ?: return@withAnalysisContextAndFileSettings null
+        runRenameCommand(params.textDocument.uri.uri) { renameCommand(params) }
+
+    context(server: LSServer, handlerContext: LspHandlerContext)
+    private suspend fun runRenameCommand(uri: URI, createCommand: context(LSAnalysisContext) () -> ModCommandData?): WorkspaceEdit? =
+        server.withAnalysisContextAndFileSettings(uri) {
+            val command = readAction { createCommand() } ?: return@withAnalysisContextAndFileSettings null
             executeCommandForEdit(command, lspClient) ?: WorkspaceEdit(documentChanges = emptyList())
         }
 
@@ -120,19 +130,113 @@ abstract class LSRenameProviderBase(
         val psiFile = virtualFile.findPsiFile(project) ?: return null
         val offset = document.offsetByPosition(params.position)
         val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull() ?: return null
+        return createRenameCommand(psiFile, document, offset, target, params.newName, params.intellij)
+    }
+
+    /**
+     * The command of the rename of the file of [params] with no new name: the rename form asks the new name. Null if the ModPlan engine
+     * does not support the target.
+     */
+    context(server: LSServer, _: LSAnalysisContext)
+    private fun renameFileCommand(params: FileRename): ModCommandData? {
+        val virtualFile = params.oldUri.findVirtualFile() ?: return null
+        val document = virtualFile.findDocument() ?: return null
+        val psiFile = virtualFile.findPsiFile(project) ?: return null
+        // The rename of a file renames its class with the same name, as the Java project view shows the class instead of the file.
+        //   Foo.java with the class Foo  -> the class Foo, and the file follows it
+        //   foo.txt                      -> the file
+        val target = getTargetClass(psiFile, virtualFile.nameWithoutExtension) ?: psiFile
+        return createRenameCommand(psiFile, document, 0, target, "", null)
+    }
+
+    context(server: LSServer, _: LSAnalysisContext)
+    private fun createRenameCommand(
+        psiFile: PsiFile,
+        document: Document,
+        offset: Int,
+        target: PsiElement,
+        newName: String,
+        options: RenameParamsIntellij?,
+    ): ModCommandData? {
         // A package of several directories renames one directory of it in prepareRenameProcessor.
         if (target is PsiDirectoryContainer) return null
         val refactoring = ModPlanRenameRefactoring.getInstance()
         val startPlace = ModPlanRenameOptions.formatStartPlace(psiFile, TargetElementUtil.adjustOffset(psiFile, document, offset))
-        val request = ModPlanRenameRefactoring.request(
-            project, target, params.newName, substitute = true,
-            ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY).with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true)
-                .with(ModPlanRenameOptions.START_PLACE, startPlace))
+        val actionContext = ActionContext(project, psiFile, offset, TextRange.create(offset, offset), null)
+        // An empty name asks the new name in the form of the search options, as "More options" of the inline rename does.
+        val values = ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY)
+            .with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true)
+            .with(ModPlanRenameOptions.START_PLACE, startPlace)
+        val request = ModPlanRenameRefactoring.request(project, target, newName, substitute = true, withSearchOptions(values, options))
         @Suppress("DialogTitleCapitalization")
         val action = ModPlanCommandAction(refactoring, request, target, refactoring.title(), false)
-        val actionContext = ActionContext(project, psiFile, offset, TextRange.create(offset, offset), null)
         if (action.getPresentation(actionContext) == null) return null
         return ModCommandData.from(action.perform(actionContext), actionContext, server)
+    }
+
+    /**
+     * [values] with the search options that the client chose in [options], so that the rename does not ask them again.
+     *
+     * For example, the client sends `searchInComments = false` for a local variable: the rename does not ask about the comments.
+     */
+    private fun withSearchOptions(values: ModPlanOptionValues, options: RenameParamsIntellij?): ModPlanOptionValues {
+        if (options == null) return values
+        var result = values
+        options.searchInComments?.let { result = result.with(ModPlanRenameOptions.SEARCH_IN_COMMENTS, it) }
+        options.searchTextOccurrences?.let { result = result.with(ModPlanRenameOptions.SEARCH_TEXT_OCCURRENCES, it) }
+        return result
+    }
+
+    /**
+     * The inline rename of the target at the position of [params], as the IDE renames a member in the editor: the client edits the name
+     * at the caret and its other ranges in the same file. The rename after it changes the whole project.
+     *
+     * Null if the inline rename is not possible: the language renames with no ModPlan engine, the target is a file or a directory, or
+     * [ModPlanInlineRename.find] rejects it. If [prepareRename] refuses the target, the error goes to the client. If the rename must ask the
+     * new name first, see [ModPlanInlineRename.AskNewName], the answer has [InlineRenameData.askNewNameInForm] and no occurrences. The
+     * rename also asks the new name first if the text at the caret is not the name of the target.
+     */
+    context(server: LSServer, handlerContext: LspHandlerContext)
+    override suspend fun prepareInlineRename(params: PrepareRenameParams): InlineRenameData? {
+        if (!renamesWithModCommand) return null
+        val prepared = prepareRename(params) as? PrepareRenameResult.Labeled ?: return null
+        return server.withAnalysisContext { readAction { inlineRenameData(params, prepared) } }
+    }
+
+    context(_: LSAnalysisContext)
+    private fun inlineRenameData(params: PrepareRenameParams, prepared: PrepareRenameResult.Labeled): InlineRenameData? {
+        val virtualFile = params.findVirtualFile() ?: return null
+        val document = virtualFile.findDocument() ?: return null
+        val psiFile = virtualFile.findPsiFile(project) ?: return null
+        val target = renameCustomizer.extractTargets(psiFile, document.offsetByPosition(params.position)).firstOrNull() ?: return null
+        if (target is PsiFileSystemItem || target is PsiDirectoryContainer || !canRenameWithModPlan(target)) return null
+        val nameRange = TextRange(document.offsetByPosition(prepared.range.start), document.offsetByPosition(prepared.range.end))
+        // The text at the caret names the target in another form, so the user cannot type over the name, as in the IDE.
+        //   Kotlin bean.count, the target is the Java getter getCount  -> AskNewName
+        val inlineRename = if ((target as? PsiNamedElement)?.name != placeholderFor(nameRange.substring(document.text))) {
+            ModPlanInlineRename.AskNewName
+        }
+        else {
+            ModPlanInlineRename.find(target, psiFile, nameRange)
+        }
+        return when (inlineRename) {
+            is ModPlanInlineRename.Accepted -> InlineRenameData(
+                range = prepared.range,
+                placeholder = prepared.placeholder,
+                occurrences = inlineRename.occurrences.map { it.toLspRange(document) },
+                searchInComments = inlineRename.searchInComments,
+                searchTextOccurrences = inlineRename.searchTextOccurrences,
+            )
+            ModPlanInlineRename.AskNewName -> InlineRenameData(
+                range = prepared.range,
+                placeholder = prepared.placeholder,
+                occurrences = emptyList(),
+                searchInComments = null,
+                searchTextOccurrences = null,
+                askNewNameInForm = true,
+            )
+            ModPlanInlineRename.Rejected -> null
+        }
     }
 
     /**
@@ -234,6 +338,11 @@ abstract class LSRenameProviderBase(
 
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun renameFile(params: FileRename): WorkspaceEdit? {
+        if (params.oldUri == params.newUri) {
+            // No new name: the rename form of ModPlan asks it. LSRenameProcessor asks no question.
+            if (!renamesWithModCommand || !server.config.clientSupportsEditOptions) return null
+            return runRenameCommand(params.oldUri) { renameFileCommand(params) }
+        }
         val edits = server.withWriteAnalysisContext {
             val processor = readAction {
                 // check that a file was already renamed on the previous step

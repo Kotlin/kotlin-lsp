@@ -36,10 +36,22 @@ object LSRename {
     }
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
+    suspend fun prepareInlineRename(params: PrepareRenameParams): InlineRenameData? {
+        if (!params.textDocument.isSource()) return null
+        return withContext(configuration) {
+            configuration.entriesFor<LSRenameProvider>(params.textDocument).firstNotNullOfOrNull { it.prepareInlineRename(params) }
+        }
+    }
+
+    context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun renameFile(params: RenameFilesParams): WorkspaceEdit? {
         if (params.files.isEmpty()) return null
 
         val files = params.files
+        // One file with the same new URI asks the new name, see LSRenameProvider.renameFile. Else it looks like a move to the same place.
+        files.singleOrNull()?.takeIf { it.oldUri == it.newUri }?.let { file ->
+            return configuration.entriesFor<LSRenameProvider>(file.oldUri).firstNotNullOfOrNull { it.renameFile(file) }
+        }
 
         return when (files.toOperationKind()) {
             OperationKind.MOVE_DIRECTORIES -> {

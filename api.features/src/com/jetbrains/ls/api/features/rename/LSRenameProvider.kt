@@ -17,6 +17,14 @@ interface LSRenameProvider : LSLanguageSpecificConfigurationEntry {
     context(server: LSServer, handlerContext: LspHandlerContext)
     suspend fun prepareRename(params: PrepareRenameParams): PrepareRenameResult? = PrepareRenameResult.Default(true)
 
+    /** The ranges that the client edits in the editor for the rename at the position of [params], or null to rename with no inline edit. */
+    context(server: LSServer, handlerContext: LspHandlerContext)
+    suspend fun prepareInlineRename(params: PrepareRenameParams): InlineRenameData? = null
+
+    /**
+     * The edits of the rename of a file. The same old and new URI in [params] asks the new name: the provider asks it in its rename form,
+     * or returns null if it has no form. For example, the client renames `Foo.java` in the project view and sends `Foo.java -> Foo.java`.
+     */
     context(server: LSServer, handlerContext: LspHandlerContext)
     suspend fun renameFile(params: FileRename): WorkspaceEdit?
 }

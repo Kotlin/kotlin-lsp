@@ -17,6 +17,7 @@ import com.jetbrains.ls.api.features.impl.common.location.LSResolveLocationComma
 import com.jetbrains.ls.api.features.impl.common.modcommands.LSApplyFixCommandDescriptorProvider
 import com.jetbrains.ls.api.features.impl.common.move.LSCommonMoveProvider
 import com.jetbrains.ls.api.features.impl.common.qualifiedName.LSCommonQualifiedNameProvider
+import com.jetbrains.ls.api.features.impl.common.rename.LSInlineRenameCommandDescriptorProvider
 import com.jetbrains.ls.api.features.impl.common.semanticTokens.LSHighlightingSemanticTokens
 import com.jetbrains.ls.api.features.impl.common.stackTrace.LSStackTraceCommandDescriptorProvider
 import com.jetbrains.ls.api.features.language.LSConfigurationPiece
@@ -34,6 +35,7 @@ val LSCommonConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         SessionComponentEntry { LSCompletionSettingsSessionComponent },
         LSDecompileCommandDescriptorProvider,
         LSApplyFixCommandDescriptorProvider,
+        LSInlineRenameCommandDescriptorProvider,
         LSInterpolateFileTemplateCommandDescriptorProvider,
         LSIndexCompactionCommandDescriptorProvider,
         LSResolveLocationCommandDescriptorProvider,
