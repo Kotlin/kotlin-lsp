@@ -15,6 +15,7 @@ import com.intellij.modcommand.ModStartTemplate
 import com.intellij.modcompletion.ModCompletionItem
 import com.intellij.modcompletion.ModCompletionItemProvider
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ex.ApplicationManagerEx
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.util.TextRange
@@ -301,7 +302,7 @@ object LSModCompletion {
 
     /**
      * The command of [item], performed on [sharedCopy] if there is one. In tests, the item is performed also on a copy of its own,
-     * and the edits of both commands must be equal.
+     * and the edits of both commands must be equal. A benchmark in a stress test skips this check, because it doubles the time of each item.
      */
     private fun performItem(
         item: ModCompletionItem,
@@ -313,7 +314,7 @@ object LSModCompletion {
     ): ModCommand {
         if (sharedCopy == null) return item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT)
         val command = sharedCopy.perform { item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT) }
-        if (sharedCopy.wasTaken && ApplicationManager.getApplication().isUnitTestMode) {
+        if (sharedCopy.wasTaken && ApplicationManager.getApplication().isUnitTestMode && !ApplicationManagerEx.isInStressTest()) {
             val expected = item.perform(actionContext, ModCompletionItem.DEFAULT_INSERTION_CONTEXT)
             check(sameEdits(psiFile, prefixStart, caret, expected, command)) {
                 "The item '${item.mainLookupString()}' gives another command on the shared copy.\nExpected: $expected\nActual: $command"
