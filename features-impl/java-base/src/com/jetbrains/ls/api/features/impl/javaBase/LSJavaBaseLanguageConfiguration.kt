@@ -5,6 +5,7 @@ import com.intellij.psi.PsiElement
 import com.jetbrains.analyzer.java.javaPlugin
 import com.jetbrains.ls.api.core.util.scheme
 import com.jetbrains.ls.api.core.util.uri
+import com.jetbrains.ls.api.features.WorkspaceComponentEntry
 import com.jetbrains.ls.api.features.impl.common.definitions.LSCommonDefinitionProvider
 import com.jetbrains.ls.api.core.util.TargetKind
 import com.jetbrains.ls.api.features.language.LSConfigurationPiece
@@ -12,6 +13,7 @@ import com.jetbrains.lsp.protocol.URI
 
 val LSJavaBaseLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
     entries = listOf(
+        WorkspaceComponentEntry { LSJavaLibrariesComponent },
         // entries Kotlin for inlay hints to work
         // they require hover and definition requests to work on the declaration site to have some interactivity on inlays with classes from java
         LSCommonDefinitionProvider(setOf(LSJavaLanguage), setOf(TargetKind.DECLARATION)),
