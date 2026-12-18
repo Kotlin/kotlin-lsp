@@ -2,6 +2,7 @@
 package com.jetbrains.ls.api.features.impl.common.extract
 
 import com.jetbrains.lsp.protocol.CodeActionKind
+import com.jetbrains.lsp.protocol.CodeActionParams
 
 object ExtractActionKind {
     /**
@@ -34,4 +35,14 @@ object ExtractActionKind {
      * variable
      */
     val RefactorExtractFunctionalVariable: CodeActionKind = CodeActionKind("refactor.extract.functionalVariable")
+
+    /** Action kind of Introduce Functional Parameter and Introduce Lambda Parameter, apart from [RefactorExtractParameter] for the same reason */
+    val RefactorExtractFunctionalParameter: CodeActionKind = CodeActionKind("refactor.extract.functionalParameter")
+
+    /**
+     * Whether actions of [kind] are offered for [params]. A functional action is offered only when the request names the kinds it wants, as
+     * the "Refactor…" menu of a client does and the lightbulb does not: in the lightbulb it would stand beside the plain action on each selection.
+     */
+    fun isOffered(kind: CodeActionKind, params: CodeActionParams): Boolean =
+        params.context.only != null || (kind != RefactorExtractFunctionalParameter && kind != RefactorExtractFunctionalVariable)
 }

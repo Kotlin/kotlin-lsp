@@ -6,8 +6,10 @@ import com.intellij.modcommand.ModChooseAction
 import com.intellij.modcommand.ModCommand
 import com.intellij.modcommand.ModCommandAction
 import com.intellij.openapi.application.readAction
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
+import com.jetbrains.ls.api.core.LSAnalysisContext
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.core.project
 import com.jetbrains.ls.api.core.util.findVirtualFile
@@ -36,7 +38,7 @@ import kotlinx.coroutines.flow.flow
  * declares `actionChooser`.
  *
  * This suits refactorings local to a single file: the whole command is computed on a copy of the file, so the only
- * interaction left is picking a choice. One needing its own client/server protocol uses [LSExtractMemberProviderBase]
+ * interaction left is picking a choice. One needing its own client/server protocol uses [LSRefactoringMemberProviderBase][com.jetbrains.ls.api.features.impl.common.utils.LSRefactoringMemberProviderBase]
  * instead.
  */
 abstract class LSExtractModCommandProviderBase : LSCodeActionProvider {
@@ -57,13 +59,11 @@ abstract class LSExtractModCommandProviderBase : LSCodeActionProvider {
 
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getCodeActions(params: CodeActionParams): Flow<CodeAction> = flow {
+        if (!ExtractActionKind.isOffered(extractActionKind, params)) return@flow
         val codeActions = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
             readAction {
                 val virtualFile = params.textDocument.findVirtualFile() ?: return@readAction emptyList()
-                val document = virtualFile.findDocument() ?: return@readAction emptyList()
-                val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
-                val selection = params.range.toTextRange(document)
-                val actionContext = ActionContext(project, psiFile, selection.startOffset, selection, null)
+                val actionContext = createActionContext(virtualFile, params) ?: return@readAction emptyList()
                 val action = createAction(actionContext) ?: return@readAction emptyList()
                 action.toModCommandFixes(actionContext).map { (name, data) ->
                     applyFixCodeAction(name, extractActionKind, data, data.stamps(virtualFile.url))
@@ -72,4 +72,16 @@ abstract class LSExtractModCommandProviderBase : LSCodeActionProvider {
         }
         codeActions.forEach { emit(it) }
     }
+}
+
+/**
+ * The context of the range of [params] in [virtualFile], with the caret at the start of the range; null if the file has no document or
+ * PSI. Must run in a read action.
+ */
+context(_: LSAnalysisContext)
+internal fun createActionContext(virtualFile: VirtualFile, params: CodeActionParams): ActionContext? {
+    val document = virtualFile.findDocument() ?: return null
+    val psiFile = virtualFile.findPsiFile(project) ?: return null
+    val selection = params.range.toTextRange(document)
+    return ActionContext(project, psiFile, selection.startOffset, selection, null)
 }
