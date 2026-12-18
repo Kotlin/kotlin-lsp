@@ -61,10 +61,19 @@ sealed interface RunTask {
      * unit selector and no build of its own, so [unit] is always empty.
      *
      * The program of this task is the tool. [RunOptions.env] and [RunOptions.vmArgs] go to the process of the tool,
-     * and [RunOptions.workingDirectory] is the directory it runs in. [RunOptions.programArgs] do not apply. With
-     * `debug`, the JVMs that the tool forks for tests accept the debugger.
+     * and [RunOptions.workingDirectory] is the directory it runs in. [RunOptions.programArgs] do not apply.
+     *
+     * With `debug`, the tool decides in its own terms where the debugger agent goes, and it reports the port. By
+     * default the JVMs that the tool forks for its tasks accept the debugger: Maven puts the agent into the test
+     * forks of Surefire and Failsafe.
+     *
+     * @property inheritEnvironment `false` starts the tool without the environment of the server process. The tool
+     *   then gets the environment of its import target and [RunOptions.env] only.
+     * @property debugToolJvm with `debug`, the JVM of the tool itself accepts the debugger, and the JVMs that it
+     *   forks do not: a Maven plugin, or a goal that runs in the Maven process. Never both: two JVMs would wait on
+     *   one port.
      */
-    data class Tool(val args: List<String>) : RunTask {
+    data class Tool(val args: List<String>, val inheritEnvironment: Boolean = true, val debugToolJvm: Boolean = false) : RunTask {
         override val unit: BuildUnit get() = BuildUnit()
     }
 }
