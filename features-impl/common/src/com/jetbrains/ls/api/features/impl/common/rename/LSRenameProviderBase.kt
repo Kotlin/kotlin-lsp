@@ -191,10 +191,10 @@ abstract class LSRenameProviderBase(
      * The inline rename of the target at the position of [params], as the IDE renames a member in the editor: the client edits the name
      * at the caret and its other ranges in the same file. The rename after it changes the whole project.
      *
-     * Null if the inline rename is not possible: the language renames with no ModPlan engine, the target is a file or a directory, or
-     * [ModPlanInlineRename.find] rejects it. If [prepareRename] refuses the target, the error goes to the client. If the rename must ask the
-     * new name first, see [ModPlanInlineRename.AskNewName], the answer has [InlineRenameData.askNewNameInForm] and no occurrences. The
-     * rename also asks the new name first if the text at the caret is not the name of the target.
+     * Null if the language renames with no ModPlan engine, or the target is a file or a directory. If [prepareRename] refuses the target,
+     * the error goes to the client. If [ModPlanInlineRename.find] rejects the target or asks the new name first, the answer has
+     * [InlineRenameData.askNewNameInForm] and no occurrences, as the IDE opens its rename dialog. The rename also asks the new name first
+     * if the text at the caret is not the name of the target.
      */
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun prepareInlineRename(params: PrepareRenameParams): InlineRenameData? {
@@ -227,7 +227,9 @@ abstract class LSRenameProviderBase(
                 searchInComments = inlineRename.searchInComments,
                 searchTextOccurrences = inlineRename.searchTextOccurrences,
             )
-            ModPlanInlineRename.AskNewName -> InlineRenameData(
+            // The IDE opens its rename dialog when the inline rename cannot start, so the client asks the form.
+            //   a field with more ranges than inplace.rename.segments.limit  -> askNewNameInForm
+            ModPlanInlineRename.AskNewName, ModPlanInlineRename.Rejected -> InlineRenameData(
                 range = prepared.range,
                 placeholder = prepared.placeholder,
                 occurrences = emptyList(),
@@ -235,7 +237,6 @@ abstract class LSRenameProviderBase(
                 searchTextOccurrences = null,
                 askNewNameInForm = true,
             )
-            ModPlanInlineRename.Rejected -> null
         }
     }
 
