@@ -199,25 +199,25 @@ abstract class LSRenameProviderBase(
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun prepareInlineRename(params: PrepareRenameParams): InlineRenameData? {
         if (!renamesWithModCommand) return null
-        val prepared = prepareRename(params) as? PrepareRenameResult.Labeled ?: return null
-        return server.withAnalysisContext { readAction { inlineRenameData(params, prepared) } }
+        return server.withAnalysisContext {
+            withAllFileAnalysisWrappers(project) { readAction { findPreparedRename(params)?.let { inlineRenameData(it) } } }
+        }
     }
 
-    context(_: LSAnalysisContext)
-    private fun inlineRenameData(params: PrepareRenameParams, prepared: PrepareRenameResult.Labeled): InlineRenameData? {
-        val virtualFile = params.findVirtualFile() ?: return null
-        val document = virtualFile.findDocument() ?: return null
-        val psiFile = virtualFile.findPsiFile(project) ?: return null
-        val target = renameCustomizer.extractTargets(psiFile, document.offsetByPosition(params.position)).firstOrNull() ?: return null
-        if (target is PsiFileSystemItem || target is PsiDirectoryContainer || !canRenameWithModPlan(target)) return null
+    private fun inlineRenameData(preparedRename: PreparedRename): InlineRenameData? {
+        val prepared = preparedRename.result as? PrepareRenameResult.Labeled ?: return null
+        val target = preparedRename.target
+        if (target is PsiFileSystemItem || target is PsiDirectoryContainer || !preparedRename.isRenamedWithModPlan) return null
+        val document = preparedRename.document
         val nameRange = TextRange(document.offsetByPosition(prepared.range.start), document.offsetByPosition(prepared.range.end))
+        val renamedElement = preparedRename.renamedElement
         // The text at the caret names the target in another form, so the user cannot type over the name, as in the IDE.
         //   Kotlin bean.count, the target is the Java getter getCount  -> AskNewName
-        val inlineRename = if ((target as? PsiNamedElement)?.name != placeholderFor(nameRange.substring(document.text))) {
+        val inlineRename = if (renamedElement == null) {
             ModPlanInlineRename.AskNewName
         }
         else {
-            ModPlanInlineRename.find(target, psiFile, nameRange)
+            ModPlanInlineRename.find(target, renamedElement, preparedRename.psiFile, nameRange)
         }
         return when (inlineRename) {
             is ModPlanInlineRename.Accepted -> InlineRenameData(
@@ -247,18 +247,38 @@ abstract class LSRenameProviderBase(
     context(server: LSServer, handlerContext: LspHandlerContext)
     override suspend fun prepareRename(params: PrepareRenameParams): PrepareRenameResult? {
         return server.withAnalysisContext {
-            withAllFileAnalysisWrappers(project) { prepareRenameRange(params) }
+            withAllFileAnalysisWrappers(project) { readAction { findPreparedRename(params)?.result } }
         }
     }
 
+    /**
+     * What [findPreparedRename] finds at a position, so that [inlineRenameData] searches nothing again.
+     *
+     * @param result the answer of [prepareRename]
+     * @param isRenamedWithModPlan whether the ModPlan engine supports [target]
+     * @param renamedElement the element that the ModPlan rename renames, see [ModPlanRenameRefactoring.findRenamedElement]. Null if the
+     * text at the caret is not the name of [target], or the ModPlan engine does not rename [target]
+     */
+    private class PreparedRename(
+        val result: PrepareRenameResult,
+        val psiFile: PsiFile,
+        val document: Document,
+        val target: PsiElement,
+        val isRenamedWithModPlan: Boolean,
+        val renamedElement: PsiElement?,
+    )
+
+    /** The target at the position of [params] with the range of its name. It throws a refusal if the target cannot be renamed there. */
     context(_: LSAnalysisContext)
-    private suspend fun prepareRenameRange(params: PrepareRenameParams): PrepareRenameResult? = readAction {
-        val virtualFile = params.findVirtualFile() ?: return@readAction null
-        val document = virtualFile.findDocument() ?: return@readAction null
+    private fun findPreparedRename(params: PrepareRenameParams): PreparedRename? {
+        val virtualFile = params.findVirtualFile() ?: return null
+        val document = virtualFile.findDocument() ?: return null
         val offset = document.offsetByPosition(params.position)
-        val psiFile = virtualFile.findPsiFile(project) ?: return@readAction null
+        val psiFile = virtualFile.findPsiFile(project) ?: return null
         val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull()
-        if (target == null || !canRename(target)) {
+        val isRenamedWithModPlan = target != null && canRenameWithModPlan(target)
+        // LSRenameProcessor falls back to HeadlessRenameProcessor, so a target of it can be renamed too.
+        if (target == null || !isRenamedWithModPlan && !HeadlessRenameProcessor.canRename(target)) {
             throwRefactoringError(
                 "This element cannot be renamed",
                 RefactoringErrorCategory.REFUSAL,
@@ -272,36 +292,33 @@ abstract class LSRenameProviderBase(
             throwRefactoringError("Rename is not available at this position", RefactoringErrorCategory.REFUSAL)
         }
         val leaf = PsiUtilCore.getElementAtOffset(psiFile, adjustedOffset)
-        if (leaf is PsiFile) return@readAction PrepareRenameResult.Default(true)
-        val range = renameRangeAt(psiFile, adjustedOffset) ?: injectedLeafRange(psiFile, offset)
+        val range = if (leaf is PsiFile) {
+            null
+        }
+        else {
+            renameRangeAt(psiFile, adjustedOffset) ?: injectedLeafRange(psiFile, offset)
             ?: referenceRangeInLeaf(psiFile, leaf, adjustedOffset) ?: leaf.textRange
-        if (range == null || range.isEmpty) return@readAction PrepareRenameResult.Default(true)
+        }
+        if (range == null || range.isEmpty) {
+            return PreparedRename(PrepareRenameResult.Default(true), psiFile, document, target, isRenamedWithModPlan, null)
+        }
         val placeholder = placeholderFor(range.substring(text.toString()))
-        PrepareRenameResult.Labeled(range.toLspRange(document), renamedNameOrPlaceholder(target, placeholder))
-    }
-
-    /**
-     * The name of the element that the rename renames, as the rename dialog of the IDE shows it, if [placeholder] is the name of
-     * [target]. Else [placeholder]: the text under the caret names [target] in another form, such as a Kotlin access of a Java getter.
-     */
-    private fun renamedNameOrPlaceholder(target: PsiElement, placeholder: String): String {
-        if (!canRenameWithModPlan(target)) return placeholder
-        if ((target as? PsiNamedElement)?.name != placeholder) return placeholder
-        val renamedElement = ModPlanRenameRefactoring.findRenamedElement(target.project, target) as? PsiNamedElement
-        return renamedElement?.name ?: placeholder
+        // The placeholder is the name of the renamed element, as the rename dialog of the IDE shows it, if the text under the caret is
+        // the name of the target. Else the text names the target in another form, such as a Kotlin access of a Java getter.
+        val renamedElement = if (isRenamedWithModPlan && (target as? PsiNamedElement)?.name == placeholder) {
+            ModPlanRenameRefactoring.findRenamedElement(target.project, target)
+        }
+        else {
+            null
+        }
+        val renamedName = (renamedElement as? PsiNamedElement)?.name ?: placeholder
+        val result = PrepareRenameResult.Labeled(range.toLspRange(document), renamedName)
+        return PreparedRename(result, psiFile, document, target, isRenamedWithModPlan, renamedElement)
     }
 
     private fun canRenameWithModPlan(target: PsiElement): Boolean {
         val request = ModPlanRenameRefactoring.request(target.project, target, "", substitute = true, ModPlanOptionValues.EMPTY)
         return ModPlanRenameRefactoring.getInstance().isSupported(request)
-    }
-
-    /**
-     * Whether [target] can be renamed: the ModPlan engine supports it, or [HeadlessRenameProcessor] renames it, as [LSRenameProcessor]
-     * falls back to it.
-     */
-    private fun canRename(target: PsiElement): Boolean {
-        return canRenameWithModPlan(target) || HeadlessRenameProcessor.canRename(target)
     }
 
     protected open fun placeholderFor(identifierText: String): String = identifierText
