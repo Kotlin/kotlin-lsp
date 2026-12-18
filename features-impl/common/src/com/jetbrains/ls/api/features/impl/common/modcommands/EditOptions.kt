@@ -355,7 +355,8 @@ class EditOptionsSession(
      * Applies [values] to a new container and computes the next command. Must run in a read action.
      *
      * The validators of a pane can read the other options of their container, so they run on the pane of the
-     * container that already holds [values].
+     * container that already holds [values]. When each control is valid, the [OptionContainer.findFormError] of the
+     * container checks the values together, and its message goes into the errors at its control.
      *
      * The command can run in another analysis context than the one that converted it. The file of [context] is then
      * resolved again. The PSI that the next command holds is not, so such a command can fail and answer
@@ -370,6 +371,14 @@ class EditOptionsSession(
         OptionValueWriter(controller, values, errors).write(container.optionsPane.components)
         if (errors.isEmpty()) {
             OptionValidator(controller, currentContext, errors, valueErrors).validate(container.optionsPane.components, enabled = true)
+        }
+        if (errors.isEmpty()) {
+            val formError = runCatching {
+                container.findFormError()
+            }.getOrHandleException {
+                LOG.warn("The form check of $command failed", it)
+            }
+            if (formError != null) errors[formError.bindId] = formError.message
         }
         if (errors.isNotEmpty()) return EditOptionsOutcome.Invalid(errors, valueErrors)
         val next = runCatching {
@@ -804,8 +813,8 @@ private class OptionValueWriter(
 }
 
 /**
- * Runs the [StringValidator] of each string control and the validator of each [OptMultiSelector], and puts the first
- * message of each control into [errors]. The message of each rejected string of a string control goes into [valueErrors].
+ * Runs the [StringValidator] of each string control, and puts the first message of each control into [errors].
+ * The message of each rejected string of a string control goes into [valueErrors].
  * A control which a clear checkbox or radio button disables is not validated, because the user cannot edit it.
  */
 private class OptionValidator(
@@ -831,21 +840,8 @@ private class OptionValidator(
             is OptHorizontalStack -> validate(component.children, enabled)
             is OptTabSet -> component.children.forEach { validate(it.children, enabled) }
             is OptCheckboxPanel -> component.children.forEach { validate(it, enabled) }
-            is OptMultiSelector -> if (enabled) checkSelection(component)
-            is OptExpandableString, is OptNumber, is OptDropdown, is OptSeparator, is OptSettingLink, is OptCustom -> {}
+            is OptExpandableString, is OptNumber, is OptDropdown, is OptMultiSelector, is OptSeparator, is OptSettingLink, is OptCustom -> {}
         }
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun checkSelection(component: OptMultiSelector) {
-        val validator = component.validator ?: return
-        val selection = controller.getOption(component.bindId) as? List<OptMultiSelector.OptElement> ?: return
-        val message = runCatching {
-            validator.getErrorMessage(selection)
-        }.getOrHandleException {
-            LOG.warn("The validator of ${component.bindId} failed", it)
-        }
-        if (message != null) errors[component.bindId] = message
     }
 
     private fun check(bindId: String, validator: StringValidator?, strings: List<*>?) {
