@@ -55,6 +55,18 @@ sealed interface RunTask {
      * the progress of the tests reports it with [RunTaskEvent.Test].
      */
     data class Test(override val unit: BuildUnit, val tests: List<String>) : RunTask
+
+    /**
+     * Runs the tool itself with [args], as the user spells them: the goals and options of Maven. The tool adds no
+     * unit selector and no build of its own, so [unit] is always empty.
+     *
+     * The program of this task is the tool. [RunOptions.env] and [RunOptions.vmArgs] go to the process of the tool,
+     * and [RunOptions.workingDirectory] is the directory it runs in. [RunOptions.programArgs] do not apply. With
+     * `debug`, the JVMs that the tool forks for tests accept the debugger.
+     */
+    data class Tool(val args: List<String>) : RunTask {
+        override val unit: BuildUnit get() = BuildUnit()
+    }
 }
 
 /**
