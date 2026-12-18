@@ -211,6 +211,36 @@ fs.writeFileSync(target, JSON.stringify({ url, version, archiveName, sha256 }, n
 NODE
 }
 
+# Fails when a file of the VSIX is not executable but must be: a file that is executable in the extension directory
+# that vsce packed, or a path of the package's vsix-executables.txt. The list names the files that the staging can
+# copy without their bit, such as `bin/debugjava` (LSP-2849), so the directory alone cannot tell.
+check_executable_bits() (
+  export LC_ALL=C
+  local vsix="$1" extension_dir="$2" list_file="$PACKAGE_DIR/vsix-executables.txt"
+  local listing entries packaged packaged_executables required not_executable
+  if ! listing="$(unzip -Z -- "$vsix" 2>&1)"; then
+    echo "Error: cannot list $vsix: $listing" >&2
+    exit 1
+  fi
+  # `-rwxr-xr-x  3.0 unx  284 tx defN 26-Dec-10 11:18 extension/bin/debugjava` -> `x bin/debugjava`
+  entries="$(awk '/^-/ {
+    x = substr($1, 4, 1); for (i = 0; i < 8; i++) sub(/^[^ ]+ +/, "")
+    if (sub(/^extension\//, "")) print x, $0 }' <<< "$listing")"
+  packaged="$(sed 's/^. //' <<< "$entries" | sort)"
+  packaged_executables="$(sed -n 's/^[xs] //p' <<< "$entries" | sort)"
+  # A file that .vscodeignore leaves out of the VSIX is not checked.
+  required="$( { (cd "$extension_dir" && find . -type f -perm -u+x) | sed 's|^\./||' | sort | comm -12 - <(printf '%s\n' "$packaged")
+    if [[ -f "$list_file" ]]; then sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$list_file"; fi
+  } | sed '/^$/d' | sort -u)"
+  not_executable="$(comm -23 <(printf '%s\n' "$required") <(printf '%s\n' "$packaged_executables") | sed '/^$/d')"
+  if [[ -n "$not_executable" ]]; then
+    echo "Error: $(basename "$vsix") has these files without the executable bit (or none at all):" >&2
+    sed 's/^/  /' <<< "$not_executable" >&2
+    exit 1
+  fi
+  echo "$(basename "$vsix"): $(grep -c . <<< "$required") executable files checked"
+)
+
 build_extension() {
   local extension_dir="$1"
   local vsix_target_filename="$2"
@@ -290,6 +320,12 @@ build_extension() {
 
   "$PACKAGE_DIR/node_modules/.bin/vsce" package "${vsce_args[@]}"
   popd > /dev/null
+
+  # A Windows VSIX keeps no executable bit, and a Windows host cannot read one.
+  if [[ ( "$vsce_target" == linux-* || "$vsce_target" == darwin-* ) && "$OSTYPE" != msys* && "$OSTYPE" != cygwin* ]]; then
+    echo "$log_prefix Checking executable bits..."
+    check_executable_bits "$BUILD_DIR/$vsix_target_filename" "$extension_dir"
+  fi
 
   rm -rf "$extension_dir"
 
