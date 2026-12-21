@@ -47,12 +47,15 @@ import com.jetbrains.ls.snapshot.api.impl.core.CompletionItemWithObject
 import com.jetbrains.ls.snapshot.api.impl.core.LatestCompletionSessionComponent
 import com.jetbrains.ls.api.features.impl.common.utils.showDocumentIfSupported
 import com.jetbrains.lsp.implementation.lspClient
+import com.jetbrains.lsp.implementation.throwLspError
 import com.jetbrains.lsp.protocol.Command
 import com.jetbrains.lsp.protocol.CompletionItem
 import com.jetbrains.lsp.protocol.CompletionItemLabelDetails
 import com.jetbrains.lsp.protocol.CompletionList
 import com.jetbrains.lsp.protocol.CompletionParams
+import com.jetbrains.lsp.protocol.CompletionResolveRequestType
 import com.jetbrains.lsp.protocol.CompletionTriggerKind
+import com.jetbrains.lsp.protocol.ErrorCodes
 import com.jetbrains.lsp.protocol.LSP
 import com.jetbrains.lsp.protocol.MarkupContent
 import com.jetbrains.lsp.protocol.MarkupKindType
@@ -290,7 +293,13 @@ class LSCompletionProviderHelper(
     suspend fun resolveCompletion(completionItem: CompletionItem, fileForModificationProvider: FileForModificationProvider): CompletionItem? {
         val completionDataValue = completionItem.data?.jsonObject?.get(completionDataKey) ?: return completionItem
 
-        return (server[LatestCompletionSessionComponent].get(CompletionItemId.fromJson(completionDataValue)) as LSCompletion?)?.let { completionData ->
+        val completionData = server[LatestCompletionSessionComponent].get(CompletionItemId.fromJson(completionDataValue)) as LSCompletion?
+        // Only a former resolve gives edits to an item. The session does not have the item anymore, so the edits
+        // cannot be made again for the text of the document, and the old ones must not look like a new result.
+        if (completionData == null && completionItem.additionalTextEdits != null) {
+            throwLspError(CompletionResolveRequestType, LspServerBundle.message("error.session.expired"), Unit, ErrorCodes.ContentModified)
+        }
+        return completionData?.let {
             server.withAnalysisContextAndFileSettings(completionData.params.textDocument.uri.uri) { wrapped {
                 val documentedItem = completionItem.copy(
                     documentation = readAction { computeDocumentation(completionData.lookup) },
