@@ -14,6 +14,8 @@ import kotlinx.serialization.Serializable
  * @param range           the name at the caret
  * @param placeholder     the name that the client shows first
  * @param occurrences     the other ranges of the name in the same file, which change with [range]
+ * @param commentOccurrences    the ranges of the name in the comments and strings of the same file. They change with [range] only while
+ *                              the search in comments is on.
  * @param searchInComments      the start value of the search in comments and strings; null if the rename does not offer it
  * @param searchTextOccurrences the start value of the search for text occurrences; null if the rename does not offer it
  * @param askNewNameInForm      true if the inline rename is not possible and the client sends `textDocument/rename` with an empty name at
@@ -28,4 +30,5 @@ data class InlineRenameData(
     val searchInComments: Boolean?,
     val searchTextOccurrences: Boolean?,
     val askNewNameInForm: Boolean = false,
+    val commentOccurrences: List<Range> = emptyList(),
 )

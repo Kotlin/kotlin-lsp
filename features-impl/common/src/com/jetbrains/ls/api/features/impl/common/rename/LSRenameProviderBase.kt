@@ -226,6 +226,7 @@ abstract class LSRenameProviderBase(
                 occurrences = inlineRename.occurrences.map { it.toLspRange(document) },
                 searchInComments = inlineRename.searchInComments,
                 searchTextOccurrences = inlineRename.searchTextOccurrences,
+                commentOccurrences = inlineRename.commentOccurrences.map { it.toLspRange(document) },
             )
             // The IDE opens its rename dialog when the inline rename cannot start, so the client asks the form.
             //   a field with more ranges than inplace.rename.segments.limit  -> askNewNameInForm
