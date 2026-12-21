@@ -4,6 +4,7 @@ package com.jetbrains.ls.api.features
 import com.intellij.ide.plugins.PluginMainDescriptor
 import com.intellij.openapi.project.Project
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.launch.RunTestReports
 import com.jetbrains.ls.api.features.language.LSLanguage
 import com.jetbrains.ls.imports.api.BuildToolDriver
 import com.jetbrains.ls.snapshot.api.impl.core.InitConfigurationKey
@@ -30,6 +31,12 @@ class BuildToolDriverEntry(
     val driver: BuildToolDriver,
     val order: String = "",
 ) : LSConfigurationEntry
+
+/**
+ * Registers the feature that turns the test events of a run into service messages. The DAP adapter reads it from the
+ * project, see `Project.runTestReports`, so it needs no dependency on that feature. A server takes the first entry.
+ */
+class RunTestReportsEntry(val reports: RunTestReports) : LSConfigurationEntry
 
 /** Registers a [WorkspaceComponent]: state shared by every session of the workspace. */
 fun interface WorkspaceComponentEntry : LSConfigurationEntry {
