@@ -35,6 +35,7 @@ import com.jetbrains.ls.api.features.commands.applyEditOrRefuse
 import com.jetbrains.ls.api.features.commands.versionedEdit
 import com.jetbrains.ls.api.features.completion.LSCompletionCandidate
 import com.jetbrains.ls.api.features.completion.LSCompletionItemKindProvider
+import com.jetbrains.ls.api.features.completion.LSCompletionRequestNumber
 import com.jetbrains.ls.api.features.configuration.LSUniqueConfigurationEntry
 import com.jetbrains.ls.api.features.impl.common.hover.LSHoverProviderBase.LSMarkdownDocProvider.Companion.getMarkdownDoc
 import com.jetbrains.ls.api.features.language.LSLanguage
@@ -64,12 +65,14 @@ import com.jetbrains.lsp.protocol.ShowMessageParams
 import com.jetbrains.lsp.protocol.StringOrMarkupContent
 import com.jetbrains.lsp.protocol.TextEdit
 import com.jetbrains.lsp.protocol.WorkspaceEdit
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.annotations.TestOnly
 
 class LSCompletionProviderHelper(
     private val language: LSLanguage,
@@ -194,6 +197,10 @@ class LSCompletionProviderHelper(
     ): CompletionList {
         if (!params.textDocument.isSource()) return CompletionList.EMPTY
 
+        beforeRequestNumberForTests?.invoke()
+        // Tells the order of the requests: the items of an older request do not replace the items of a later one.
+        // The request took its number when its handler started. A caller outside a completion request takes it here.
+        val request = (currentCoroutineContext()[LSCompletionRequestNumber] ?: LSCompletionRequestNumber.next()).number
         val entries = server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) { wrapped {
             readAction {
                 params.textDocument.findVirtualFile()?.let { file ->
@@ -236,7 +243,7 @@ class LSCompletionProviderHelper(
             } ?: emptyList()
         } }
         server.update(LatestCompletionSessionComponent) { state ->
-            state.replace(entries.mapNotNull { it.itemWithObject })
+            state.replace(request, entries.mapNotNull { it.itemWithObject })
         }
         return CompletionList(isIncomplete = true, items = entries.map { it.item })
     }
@@ -410,6 +417,14 @@ class LSCompletionProviderHelper(
 
             else -> 1
         }
+    }
+
+    companion object {
+        /** Runs at the start of [provideCompletion], before the request reads its number. Set only in tests. */
+        @get:TestOnly
+        @set:TestOnly
+        @Volatile
+        var beforeRequestNumberForTests: (suspend () -> Unit)? = null
     }
 
     private data class CompletionEntry(

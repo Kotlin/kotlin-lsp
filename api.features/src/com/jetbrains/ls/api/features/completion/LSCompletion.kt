@@ -11,6 +11,27 @@ import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.CompletionItem
 import com.jetbrains.lsp.protocol.CompletionList
 import com.jetbrains.lsp.protocol.CompletionParams
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * The number of the completion request of a coroutine. A later request has a greater number.
+ * [LSCompletion.getCompletion] takes it before the first provider runs, and a provider reads it from its coroutine context.
+ *
+ * One generator gives the numbers of all sessions of the process. A session compares only its own numbers, and their
+ * order is the order of its requests. The generator is not a part of a session component, so a configuration without
+ * the common completion component also answers a completion request.
+ */
+class LSCompletionRequestNumber private constructor(val number: Long) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<LSCompletionRequestNumber> {
+        private val generator = AtomicLong()
+
+        /** The number of a new completion request. */
+        fun next(): LSCompletionRequestNumber = LSCompletionRequestNumber(generator.incrementAndGet())
+    }
+}
 
 object LSCompletion {
     val scope: Scope = Scope("lsp.completion")
@@ -18,13 +39,18 @@ object LSCompletion {
 
     context(server: LSServer, configuration: LSConfiguration, handlerContext: LspHandlerContext)
     suspend fun getCompletion(params: CompletionParams): CompletionList {
+        // Here and not in a provider: a provider can wait for an analysis context before it keeps its items,
+        // and a later request can pass it then.
+        val request = LSCompletionRequestNumber.next()
         val providers = configuration.entriesFor<LSCompletionProvider>(params.textDocument)
-        val results = providers.map { completionProvider ->
-            tracer.traceProvider(
-                spanName = "provider.completion",
-                provider = completionProvider,
-                block = { completionProvider.provideCompletion(params) },
-            )
+        val results = withContext(request) {
+            providers.map { completionProvider ->
+                tracer.traceProvider(
+                    spanName = "provider.completion",
+                    provider = completionProvider,
+                    block = { completionProvider.provideCompletion(params) },
+                )
+            }
         }
         return results.combined()
     }
