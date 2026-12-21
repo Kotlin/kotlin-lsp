@@ -1,11 +1,6 @@
 load("@community//build:compiler-options.bzl", "create_kotlinc_options")
 load("@community//build:jps_module.bzl", "jps_module")
-load("@community//platform/build-scripts/bazel-rules:content_module_jar.bzl", "content_module_jar")
 load("@rules_jvm//:jvm.bzl", "jvm_library")
-
-### auto-generated section `dev language-server.api.features.impl.kotlin.psi` start
-content_module_jar(module = ":psi")
-### auto-generated section `dev language-server.api.features.impl.kotlin.psi` end
 
 ### auto-generated section `build language-server.api.features.impl.kotlin.psi` start
 create_kotlinc_options(
