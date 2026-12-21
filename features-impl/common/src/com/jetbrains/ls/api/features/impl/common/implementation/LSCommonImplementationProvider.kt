@@ -11,7 +11,7 @@ import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.ImplementationParams
 import com.jetbrains.lsp.protocol.Location
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 
 /**
  * The implementations at a position: the results of `DefinitionsScopedSearch` for the target element. The search reads
@@ -21,11 +21,11 @@ class LSCommonImplementationProvider(
     override val supportedLanguages: Set<LSLanguage>
 ) : LSImplementationProvider {
     context(server: LSServer, handlerContext: LspHandlerContext)
-    override fun provideImplementations(params: ImplementationParams): Flow<Location> = flow {
+    override fun provideImplementations(params: ImplementationParams): Flow<Location> = channelFlow {
         server.withAnalysisContext {
             withAllFileAnalysisWrappers(project) {
-                lsImplementations(project, params)
+                lsImplementations(project, params).collect(::send)
             }
-        }.forEach { location -> emit(location) }
+        }
     }
 }
