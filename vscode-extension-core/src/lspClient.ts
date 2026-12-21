@@ -987,7 +987,7 @@ async function startServer({
   //
   // The extension names no paths. A per-client path would put one workspace's database in as many
   // places as there are clients, so the router names the server's own directory and the server
-  // puts every database under the cache root of the machine. See `language-server/docs/paths.md`.
+  // puts every database under the cache root of the machine. See `language-server/docs/1_Architecture/4_Workspace-Paths.md`.
   const serverArgs: string[] = [];
   // Whoever starts the process owns the accepted-EULA hash, so it goes on the command line. A client
   // that only connects to a running server cannot pass it, which is why it is not in `initialize`.
