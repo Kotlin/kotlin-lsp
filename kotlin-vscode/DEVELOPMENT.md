@@ -28,9 +28,9 @@ After server artifacts are built, run:
 ./build.sh
 ```
 
-When this package is built inside a pnpm workspace, enable pnpm 11 once:
+When this package is built inside a pnpm workspace, enable pnpm 12 once:
 
 ```sh
 corepack enable
-corepack prepare pnpm@11.4.0 --activate
+corepack prepare pnpm@12.3.4 --activate
 ```
