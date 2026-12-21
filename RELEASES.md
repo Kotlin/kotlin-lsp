@@ -3,6 +3,80 @@
 This file contains TeamCity auto-generated download links that are updated on a weekly basis.
 These are pre-alpha builds that are built directly from `master` branch after the initial acceptance.
 
+### v271.4960.0
+- :test_tube: "Kotlin by JetBrains" extension v0.0.245 for VS Code
+
+  Includes Kotlin Language Server bundled for use with Visual Studio Code.
+
+  The extension is also available on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=JetBrains.kotlin-server) and [OpenVSX Registry](https://open-vsx.org/extension/JetBrains/kotlin-server).
+  * [Download for macOS-x64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-mac-amd64.vsix)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-mac-amd64.vsix.sha256)
+  * [Download for macOS-arm64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-mac-aarch64.vsix)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-mac-aarch64.vsix.sha256)
+  * [Download for Linux-x64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-linux-amd64.vsix)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-linux-amd64.vsix.sha256)
+  * [Download for Linux-arm64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-linux-aarch64.vsix)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-linux-aarch64.vsix.sha256)
+  * [Download for Windows-x64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-win-amd64.vsix)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-win-amd64.vsix.sha256)
+  * [Download for Windows-arm64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-win-aarch64.vsix)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-0.0.245-win-aarch64.vsix.sha256)
+
+
+- :card_index_dividers: **Standalone Kotlin LSP Archive**
+
+  Standalone Kotlin Language Server version for editors other than VS Code.  
+
+  * [Download for macOS-x64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.sit)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.sit.sha256)
+  * [Download for macOS-arm64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0-aarch64.sit)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0-aarch64.sit.sha256)
+  * [Download for Linux-x64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.tar.gz)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.tar.gz.sha256)
+  * [Download for Linux-arm64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0-aarch64.tar.gz)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0-aarch64.tar.gz.sha256)
+  * [Download for Windows-x64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.win.zip)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0.win.zip.sha256)
+  * [Download for Windows-arm64](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0-aarch64.win.zip)&nbsp;&nbsp;|&nbsp;&nbsp;[SHA-256 checksum](https://download.jetbrains.com/language-server/kotlin-server/271.4960.0/kotlin-server-271.4960.0-aarch64.win.zip.sha256)
+
+##### Changelog
+
+#### 🛠 LSP capabilities
+
+* The "Copy Class" code action is now available for Kotlin classes. <!-- KTIJ-41338, LSP-2543 -->
+* The "Add missing imports" source action adds the imports for all unresolved references in a Kotlin file. <!-- LSP-2708 -->
+* "Rename" and "Safe Delete" ask their questions in input forms, in clients that support them. <!-- LSP-2514, LSP-2652, LSP-2666, IDEA-393789, IJPL-262598 -->
+* "Go to Implementation" on a library type also finds the implementations in your project. <!-- commit 0fae6e39a619 -->
+
+#### 🐞 Run & Debug
+
+* "Reload Changed Classes" (HotSwap) updates the code of a running JVM debug session. The `intellij.debug.hotSwap` setting selects `manual`, `onSave` or `never`. <!-- LSP-486, LSP-2418, LSP-2419, LSP-2420, LSP-2421, LSP-2422, LSP-2423, LSP-2435, LSP-2474, LSP-2480, LSP-2503, LSP-2504, LSP-2505, LSP-2536 -->
+* The new "Get Thread Dump" command shows the threads of a running debug session. <!-- LSP-2539 -->
+* The debugger reports the real reason why the program stopped. <!-- LSP-2060 -->
+* Large evaluation results and hover values load page by page. <!-- LSP-2277, LSP-2506, LSP-2521 -->
+* "Copy Value" copies the value that the debugger shows. <!-- LSP-2441, LSP-2499, LSP-2500, LSP-2501, LSP-2516, LSP-2553, KTIJ-41189 -->
+* "Set Value" works in a caller frame and in a frame of another thread. <!-- LSP-2478, LSP-2479, LSP-2508 -->
+* A breakpoint condition that throws an exception stops the program and reports the error. <!-- LSP-2429, LSP-2486, LSP-2492, LSP-2493 -->
+* Logpoint expressions can contain nested braces, for example lambdas. <!-- commit 3837e4f8c298 -->
+* A launch shows its progress, and an attach fails at once when the connection is refused. <!-- LSP-2496, LSP-2555, LSP-2557, LSP-2292, LSP-2528 -->
+* Gradle launches show the full program output. "Stop" runs the shutdown hooks and ends the child processes. Input that you type early reaches the program. <!-- LSP-2407, LSP-2415, LSP-2502, LSP-2507, LSP-2531, LSP-2538, LSP-2561, LSP-2570, LSP-2648 -->
+
+#### 📦 Import & build systems
+
+* Maven and Gradle import report the JDK that they use, and warn when it is the JVM of the server. <!-- LSP-2437 -->
+* The `R` class resolves in Android library modules. See [LSP-2457](https://youtrack.jetbrains.com/issue/LSP-2457). <!-- GitHub #280 -->
+* Android Gradle scripts no longer show a false error on `onVariants`. See [LSP-2482](https://youtrack.jetbrains.com/issue/LSP-2482). <!-- GitHub #288 -->
+* KMP projects with a Java 1.x language level import correctly. <!-- LSP-2368 ⚠ -->
+* The Sync view shows the import as finished before indexing ends. <!-- commit 345bec156a81 -->
+
+#### 🚀 Performance
+
+* The server starts faster on large projects with a cached index. <!-- commits 5dc219feda8c, 7b98546a29cb, 9e7ab7d275ba, f9efa7204a4d -->
+* Lookup of top-level Kotlin declarations and re-indexing of large files are faster. <!-- LSP-1689, LSP-2678, LSP-2632 -->
+
+#### 🐛 Bug fixes
+
+* The Kotlin inlay hint settings in VS Code now take effect. The four `jetbrains.kotlin.hints.settings.*` settings are now `jetbrains.kotlin.hints.*`, so set them again if you used the old names. <!-- LSP-2568 -->
+* Renaming a file renames only the class of that file, and does not affect its inheritors. <!-- LSP-2554 -->
+* Renaming a Java getter or setter that Kotlin uses as a property renames both accessors. <!-- LSP-2590, LSP-2591, LSP-2592, KTIJ-41280 -->
+* One undo reverts a whole refactoring. <!-- LSP-2617, LSP-2672 -->
+* "Find References" keeps its results when one searcher fails. <!-- LSP-2336 -->
+* The `soutv` template now properly expands in Kotlin. <!-- LSP-2562 -->
+* The quick fix that removes an empty primary constructor works. <!-- LSP-2586 -->
+* "Suspend Thread" works correctly. <!-- LSP-2404, LSP-2405, LSP-2509, LSP-2529, LSP-2532, LSP-2563 -->
+* "Restart Frame" is no longer available on the async stack trace label. <!-- LSP-2451 -->
+* On Windows, the launcher passes the standard input and output correctly. <!-- LSP-2235, LSP-2410 -->
+* Many other small improvements and bug fixes.
+
 ### v271.3588.0
 - :test_tube: "Kotlin by JetBrains" extension v0.0.162 for VS Code
 
