@@ -175,7 +175,8 @@ abstract class LSRenameProviderBase(
     }
 
     /**
-     * [values] with the search options that the client chose in [options], so that the rename does not ask them again.
+     * [values] with the search options that the client chose in [options], so that the rename does not ask them again, and with the
+     * start name of the form.
      *
      * For example, the client sends `searchInComments = false` for a local variable: the rename does not ask about the comments.
      */
@@ -184,6 +185,7 @@ abstract class LSRenameProviderBase(
         var result = values
         options.searchInComments?.let { result = result.with(ModPlanRenameOptions.SEARCH_IN_COMMENTS, it) }
         options.searchTextOccurrences?.let { result = result.with(ModPlanRenameOptions.SEARCH_TEXT_OCCURRENCES, it) }
+        options.nameInForm?.let { result = result.with(ModPlanRenameOptions.NAME_IN_FORM, it) }
         return result
     }
 
