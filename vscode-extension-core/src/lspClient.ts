@@ -788,7 +788,7 @@ function configOption<T>(name: string, scope?: vscode.ConfigurationScope): T | u
 async function ensureBundledServerLauncher(): Promise<string> {
   const context = getContext();
   const isDevelopment = context.extensionMode === vscode.ExtensionMode.Development;
-  const serverRoot = serverBundleStoragePath(packageJson()?.name ?? 'intellij-server');
+  const serverRoot = downloadedServerRoot();
   const cacheKey = context.extensionPath;
   if (bundledServerLauncherCache?.key !== cacheKey) {
     bundledServerSetupPhase = 'downloading';
@@ -876,8 +876,16 @@ export async function removeDownloadedServerLauncher(): Promise<void> {
   if (!stopped) throw new Error('Timed out waiting for the language server process to stop');
   bundledServerLauncherCache = undefined;
   const context = getContext();
-  const serverRoot = serverBundleStoragePath(packageJson()?.name ?? 'intellij-server');
+  const serverRoot = downloadedServerRoot();
   await removeDownloadedServerBundle(context.extensionPath, serverRoot, logInfo);
+}
+
+function downloadedServerRoot(): string {
+  if (getContext().extensionMode === vscode.ExtensionMode.Test) {
+    const testRoot = process.env.LSP_VSCODE_TEST_SERVER_ROOT;
+    if (testRoot !== undefined) return testRoot;
+  }
+  return serverBundleStoragePath(packageJson()?.name ?? 'intellij-server');
 }
 
 function isAbortError(error: unknown): boolean {

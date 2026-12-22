@@ -35,6 +35,7 @@ import { registerBuildTaskProvider } from './buildTask';
 import { registerFileTemplates } from './fileTemplates';
 import { promptReloadWindow } from './reloadWindow';
 import { registerAutoReloadWorkspace } from './autoReloadWorkspace';
+import { type ExtensionTestApi, extensionTestApi as createExtensionTestApi } from './testApi';
 import { SERVER_BUNDLE_METADATA_FILE } from './serverBundleDownload';
 import type { ServerRestartState } from './serverRestartState';
 import { notifyObserver, reloadAndNotify, type ServerObservers } from './serverObservers';
@@ -67,7 +68,7 @@ export {
   WorkspaceImportStateNotification,
   WorkspaceImportStateRequest,
 } from './workspaceImport';
-export { type ExtensionTestApi, extensionTestApi } from './testApi';
+export type { ExtensionTestApi } from './testApi';
 export { checkGeoRestricted } from './geoRestriction';
 export { registerKotlinExtensionConflictHandler } from './kotlinExtensionConflict';
 export { registerExtensionConflictNotification } from './extensionConflict';
@@ -85,6 +86,11 @@ export type { ServerLaunch, ServerObservers } from './serverObservers';
 export { promptReloadWindow } from './reloadWindow';
 export { serverResolvesStackTraces } from './stackTrace';
 export type { ServerRestartState } from './serverRestartState';
+
+/** Returns the test API for the server of this extension. */
+export function extensionTestApi(context: ExtensionContext): ExtensionTestApi | undefined {
+  return createExtensionTestApi(context, () => getLspClient()?.initializeResult?.serverInfo);
+}
 
 export type ExtensionModule = (context: ExtensionContext) => void | Promise<void>;
 export type EulaAcceptanceCheck = (context: ExtensionContext) => Promise<boolean>;
