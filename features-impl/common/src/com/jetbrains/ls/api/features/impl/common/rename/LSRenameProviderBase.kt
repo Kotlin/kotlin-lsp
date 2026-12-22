@@ -15,6 +15,7 @@ import com.intellij.psi.PsiFileSystemItem
 import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.ReferenceRange
 import com.intellij.psi.util.PsiUtilCore
+import com.intellij.refactoring.RefactoringBundle
 import com.intellij.refactoring.modplan.ModPlanCommandAction
 import com.intellij.refactoring.modplan.ModPlanOptionValues
 import com.intellij.refactoring.modplan.rename.ModPlanInlineRename
@@ -129,7 +130,7 @@ abstract class LSRenameProviderBase(
         val document = virtualFile.findDocument() ?: return null
         val psiFile = virtualFile.findPsiFile(project) ?: return null
         val offset = document.offsetByPosition(params.position)
-        val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull() ?: return null
+        val target = renameCustomizer.extractTargets(psiFile, offset).singleOrNull() ?: return null
         return createRenameCommand(psiFile, document, offset, target, params.newName, params.intellij)
     }
 
@@ -278,12 +279,14 @@ abstract class LSRenameProviderBase(
         val document = virtualFile.findDocument() ?: return null
         val offset = document.offsetByPosition(params.position)
         val psiFile = virtualFile.findPsiFile(project) ?: return null
-        val target = renameCustomizer.extractTargets(psiFile, offset).firstOrNull()
+        val target = renameCustomizer.extractTargets(psiFile, offset).singleOrNull()
         val isRenamedWithModPlan = target != null && canRenameWithModPlan(target)
+        // The ModPlan engine refuses a vetoed target only after the user typed the new name, so it is refused here.
+        val isVetoed = isRenamedWithModPlan && ModPlanRenameRefactoring.isVetoed(target)
         // LSRenameProcessor falls back to HeadlessRenameProcessor, so a target of it can be renamed too.
-        if (target == null || !isRenamedWithModPlan && !HeadlessRenameProcessor.canRename(target)) {
+        if (target == null || isVetoed || !isRenamedWithModPlan && !HeadlessRenameProcessor.canRename(target)) {
             throwRefactoringError(
-                "This element cannot be renamed",
+                RefactoringBundle.message("error.cannot.be.renamed"),
                 RefactoringErrorCategory.REFUSAL,
                 reason = HeadlessRenameFailure.TARGET_NOT_RENAMABLE.name,
             )
@@ -292,7 +295,7 @@ abstract class LSRenameProviderBase(
         // the client types the new name over the returned range, so only an identifier position can host it
         val text = document.charsSequence
         if (adjustedOffset >= text.length || !isNamePosition(text, adjustedOffset)) {
-            throwRefactoringError("Rename is not available at this position", RefactoringErrorCategory.REFUSAL)
+            throwRefactoringError(RefactoringBundle.message("error.cannot.be.renamed"), RefactoringErrorCategory.REFUSAL)
         }
         val leaf = PsiUtilCore.getElementAtOffset(psiFile, adjustedOffset)
         val range = if (leaf is PsiFile) {

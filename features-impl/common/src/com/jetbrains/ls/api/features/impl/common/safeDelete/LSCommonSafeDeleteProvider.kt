@@ -45,7 +45,10 @@ object SafeDeleteActionKind {
  * `intellij/showConflicts`; for one that does not, the deletion goes on, and a message lists them. The questions are not asked: they
  * take the defaults of the options, not the values that the settings remember, see [ModPlanCommandAction].
  */
-class LSCommonSafeDeleteProvider(override val supportedLanguages: Set<LSLanguage>) : LSCodeActionProvider {
+class LSCommonSafeDeleteProvider(
+    override val supportedLanguages: Set<LSLanguage>,
+    private val renameCustomizer: LSRenameCustomizer = LSRenameCustomizer.DEFAULT,
+) : LSCodeActionProvider {
     override val providesOnlyKinds: Set<CodeActionKind> get() = setOf(SafeDeleteActionKind.RefactorRewriteSafeDelete)
 
     context(server: LSServer, handlerContext: LspHandlerContext)
@@ -57,7 +60,7 @@ class LSCommonSafeDeleteProvider(override val supportedLanguages: Set<LSLanguage
                     val document = virtualFile.findDocument() ?: return@readAction emptyList()
                     val psiFile = virtualFile.findPsiFile(project) ?: return@readAction emptyList()
                     val selection = params.range.toTextRange(document)
-                    val target = LSRenameCustomizer.DEFAULT.extractTargets(psiFile, selection.startOffset).firstOrNull()
+                    val target = renameCustomizer.extractTargets(psiFile, selection.startOffset).firstOrNull()
                                  ?: return@readAction emptyList()
                     val request = ModPlanRequest(project, listOf(SymbolPointer.of(target)), ModPlanOptionValues.EMPTY)
                     @Suppress("DialogTitleCapitalization")
