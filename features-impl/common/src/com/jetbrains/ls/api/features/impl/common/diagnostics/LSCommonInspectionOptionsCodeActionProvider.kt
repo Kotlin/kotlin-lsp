@@ -129,8 +129,14 @@ class LSCommonInspectionOptionsCodeActionProvider(
     context(server: LSServer, handlerContext: LspHandlerContext)
     override fun getCodeActions(params: CodeActionParams): Flow<CodeAction> = flow {
         if (!params.textDocument.isSource()) return@flow
-        val withData = params.diagnosticData<SimpleDiagnosticData>()
+        val clientShowsSubmenu = server.config.clientSupportsInspectionOptionsSubmenu
+        val allWithData = params.diagnosticData<SimpleDiagnosticData>()
             .filter { LSCommonInspectionDiagnosticProvider.isInspectionSource(it.data.diagnosticSource) }
+        // A chooser of an inner diagnostic has the same title as the chooser of the outer one.
+        // The IDE shows it once, so the server offers only the chooser of the outer diagnostic.
+        // A submenu client shows the options with the fixes of each diagnostic, so it gets the options of all diagnostics.
+        val withData = if (clientShowsSubmenu) allWithData
+        else allWithData.filterIndexed { index, _ -> allWithData.outerDiagnosticsOf(index) { it.diagnostic }.isEmpty() }
         if (withData.isEmpty()) return@flow
         val diagnostics = withData.map { it.diagnostic }
         // A batch run may run a tool that is not enabled by default (Run Inspection by Name), so its tools are found by name.
@@ -138,7 +144,6 @@ class LSCommonInspectionOptionsCodeActionProvider(
         val batchIds = batch.mapNotNullTo(mutableSetOf()) { it.diagnostic.code?.value?.content }
         val importInspectionProfile = server.config.importInspectionProfile
         val clientSupportsEditOptions = server.config.clientSupportsEditOptions
-        val clientShowsSubmenu = server.config.clientSupportsInspectionOptionsSubmenu
         server.withAnalysisContextAndFileSettings(params.textDocument.uri.uri) {
             withFileAnalysisWrappers(params.textDocument, project) {
                 readAction {

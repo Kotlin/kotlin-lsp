@@ -128,16 +128,26 @@ class LSCommonInspectionFixesCodeActionProvider(
  *
  * Two warnings of one inspection can cover the caret, such as a condition that is always false and a part of it.
  * The IDE then shows each fix name once, with the fix of the outer warning (see `CachedIntentions`).
- * The outer diagnostic has the range that contains the other range.
- * Of two diagnostics with the same range, the first one is the outer one.
+ * See [outerDiagnosticsOf] for the outer diagnostic.
  */
 internal fun List<Pair<Diagnostic, List<SimpleDiagnosticQuickfixData>>>.withoutFixesOfOuterDiagnostics(): List<Pair<Diagnostic, SimpleDiagnosticQuickfixData>> =
     flatMapIndexed { index, (diagnostic, fixes) ->
-        val outerFixNames = filterIndexed { outerIndex, (outer, _) ->
-            outerIndex != index && outer.code == diagnostic.code && outer.range.encloses(diagnostic.range, sameRange = outerIndex < index)
-        }.flatMapTo(HashSet()) { (_, outerFixes) -> outerFixes.map { fix -> fix.name } }
+        val outerFixNames = outerDiagnosticsOf(index) { it.first }.flatMapTo(HashSet()) { (_, outerFixes) -> outerFixes.map { fix -> fix.name } }
         fixes.filter { fix -> fix.name !in outerFixNames }.map { fix -> diagnostic to fix }
     }
+
+/**
+ * The elements of [this] list with an outer diagnostic of the diagnostic of the element at [index].
+ * An outer diagnostic has the same code, and its range contains the other range.
+ * Of two diagnostics with the same range, the first one is the outer one.
+ */
+internal fun <T> List<T>.outerDiagnosticsOf(index: Int, diagnosticOf: (T) -> Diagnostic): List<T> {
+    val diagnostic = diagnosticOf(this[index])
+    return filterIndexed { outerIndex, element ->
+        val outer = diagnosticOf(element)
+        outerIndex != index && outer.code == diagnostic.code && outer.range.encloses(diagnostic.range, sameRange = outerIndex < index)
+    }
+}
 
 /** Whether [this] range contains [other]. [sameRange] is the answer when the ranges are equal. */
 private fun Range.encloses(other: Range, sameRange: Boolean): Boolean =
