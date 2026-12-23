@@ -9,6 +9,7 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.stubs.StubIndex
 import com.intellij.psi.util.parentsOfType
 import com.jetbrains.ls.api.core.features.LSWorkspaceSymbolCustomizer
+import com.jetbrains.ls.api.core.features.normalizeJvmWorkspaceSymbolQuery
 import com.jetbrains.ls.api.core.features.onlyTypeSymbolKinds
 import com.jetbrains.ls.api.core.util.getWorkspaceSymbolLocation
 import com.jetbrains.lsp.protocol.SymbolKind
@@ -23,6 +24,8 @@ import org.jetbrains.kotlin.idea.stubindex.KotlinFileFacadeShortNameIndex
 import org.jetbrains.kotlin.psi.KtNamedDeclaration
 
 class LSKotlinWorkspaceSymbolCustomizer : LSWorkspaceSymbolCustomizer {
+    override fun normalizeQuery(query: String): String = normalizeJvmWorkspaceSymbolQuery(query)
+
     override fun getContributors(): List<ChooseByNameContributor> = listOf(
         KotlinGotoClassSymbolContributor(),
         KotlinGotoTypeAliasContributor(),
