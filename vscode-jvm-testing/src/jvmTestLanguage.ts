@@ -82,7 +82,15 @@ const lspLaunchServer: JvmTestLaunchServer = {
     sendLspCommand<JvmFileCoverage[]>(runningClient(), LOAD_TEST_COVERAGE_COMMAND, [request]),
 };
 
+const PROFILES: readonly TestProfile<JvmTestProfile>[] = [
+  { id: 'run', label: 'Run', button: 'run', nodes: 'any' },
+  { id: 'debug', label: 'Debug', button: 'debug', nodes: 'any' },
+  { id: 'coverage', label: 'Run with Coverage', button: 'coverage', nodes: 'any' },
+];
+
 export interface JvmTestLanguageOptions {
+  /** Whether the server debugs tests. `false` leaves out the Debug profile. The default is `true`. */
+  readonly debug?: boolean;
   readonly server?: JvmTestLaunchServer;
   readonly settings?: JvmTestSettingsReader;
   readonly prompt?: JvmTestConfigPrompt;
@@ -90,11 +98,7 @@ export interface JvmTestLanguageOptions {
 
 export class JvmTestLanguage implements TestLanguage<JvmTestProfile> {
   readonly controller = { id: 'intellijJvmTest', label: 'JVM Tests' };
-  readonly profiles: readonly TestProfile<JvmTestProfile>[] = [
-    { id: 'run', label: 'Run', button: 'run', nodes: 'any' },
-    { id: 'debug', label: 'Debug', button: 'debug', nodes: 'any' },
-    { id: 'coverage', label: 'Run with Coverage', button: 'coverage', nodes: 'any' },
-  ];
+  readonly profiles: readonly TestProfile<JvmTestProfile>[];
   readonly discovery = lspDiscovery({
     commands: JvmTestCommands,
     languageIds: new Set([...JVM_LANGUAGE_IDS, 'xml']),
@@ -106,6 +110,8 @@ export class JvmTestLanguage implements TestLanguage<JvmTestProfile> {
   private readonly prompt: JvmTestConfigPrompt;
 
   constructor(options: JvmTestLanguageOptions = {}) {
+    const { debug = true } = options;
+    this.profiles = PROFILES.filter((profile) => debug || profile.id !== 'debug');
     this.server = options.server ?? lspLaunchServer;
     this.settings = options.settings ?? workspaceTestSettings;
     this.prompt = options.prompt ?? windowPrompt;

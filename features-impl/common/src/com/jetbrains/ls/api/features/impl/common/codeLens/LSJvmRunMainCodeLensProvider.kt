@@ -5,6 +5,7 @@ import com.intellij.openapi.application.readAction
 import com.intellij.openapi.vfs.findPsiFile
 import com.intellij.psi.PsiFile
 import com.jetbrains.ls.api.core.LSServer
+import com.jetbrains.ls.api.core.launch.isDebuggingSupported
 import com.jetbrains.ls.api.core.launch.runTools
 import com.jetbrains.ls.buildtool.api.run.RunRequest
 import com.jetbrains.ls.buildtool.api.run.RunTask
@@ -43,6 +44,7 @@ data class RunMainArgs(
 
 /**
  * Base class for the [LSCodeLensProvider]s that surface ▶ Run / 🐞 Debug lenses above each JVM `main` entry point in a file.
+ * A server that does not debug surfaces the Run lens only; see [isDebuggingSupported].
  */
 abstract class LSJvmRunMainCodeLensProvider : LSCodeLensProvider {
     context(server: LSServer, handlerContext: LspHandlerContext)
@@ -56,9 +58,10 @@ abstract class LSJvmRunMainCodeLensProvider : LSCodeLensProvider {
                 // driver lookup. Give `RunTools` an id-only question if a lens ever needs this per keystroke.
                 val tool = project.runTools?.plan(project, virtualFile, RunRequest(RunTask.Build()))?.toolType
                 findMainEntryPoints(psiFile).flatMap { (range, mainClass) ->
-                    listOf(
+                    listOfNotNull(
                         launchLens(params.textDocument.uri, range, mainClass, tool, noDebug = true, title = LspServerBundle.message("command.play.run")),
-                        launchLens(params.textDocument.uri, range, mainClass, tool, noDebug = false, title = LspServerBundle.message("command.debug.debug")),
+                        launchLens(params.textDocument.uri, range, mainClass, tool, noDebug = false, title = LspServerBundle.message("command.debug.debug"))
+                            .takeIf { isDebuggingSupported },
                     )
                 }
             }
