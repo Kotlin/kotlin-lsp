@@ -1,7 +1,11 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type EditOptionsParams, parseEditOptionsMessage, renderEditOptionsHtml, } from './editOptionsModel';
+import {
+  type EditOptionsParams,
+  parseEditOptionsMessage,
+  renderEditOptionsHtml,
+} from './editOptionsModel';
 
 function params(overrides: Partial<EditOptionsParams>): EditOptionsParams {
   return {
@@ -593,12 +597,16 @@ test('puts the select all buttons under a list of checkboxes, and not under a ch
           label: 'Members',
           children: [
             {
-              kind: 'checkbox',
-              bindId: 'foo',
-              label: 'foo()',
-              children: [{ kind: 'checkbox', bindId: 'abstract', label: 'Make abstract' }],
+              kind: 'checkboxList',
+              checkboxes: [
+                {
+                  bindId: 'foo',
+                  label: 'foo()',
+                  children: [{ kind: 'checkbox', bindId: 'abstract', label: 'Make abstract' }],
+                },
+                { bindId: 'bar', label: 'bar()' },
+              ],
             },
-            { kind: 'checkbox', bindId: 'bar', label: 'bar()' },
           ],
         },
       ],
@@ -629,19 +637,19 @@ test('puts the select all buttons under a list of checkboxes, and not under a ch
   );
 });
 
-test('shows no select all buttons for one checkbox, for a checkbox among other controls, or without the labels', () => {
-  const checkboxes: EditOptionsParams['components'] = [
-    { kind: 'checkbox', bindId: 'a', label: 'a' },
-    { kind: 'checkbox', bindId: 'b', label: 'b' },
+test('shows no select all buttons for a list of one checkbox, for checkboxes outside a list, or without the labels', () => {
+  const checkboxes = [
+    { bindId: 'a', label: 'a' },
+    { bindId: 'b', label: 'b' },
   ];
   const labels = { selectAllLabel: 'Select all', unselectAllLabel: 'Unselect all' };
   const forms = [
-    params({ components: [checkboxes[0]], ...labels }),
+    params({ components: [{ kind: 'checkboxList', checkboxes: [checkboxes[0]] }], ...labels }),
     params({
-      components: [...checkboxes, { kind: 'string', bindId: 's', prefix: 'S:', suffix: '' }],
+      components: checkboxes.map((checkbox) => ({ ...checkbox, kind: 'checkbox' as const })),
       ...labels,
     }),
-    params({ components: checkboxes }),
+    params({ components: [{ kind: 'checkboxList', checkboxes }] }),
   ];
 
   for (const form of forms) {

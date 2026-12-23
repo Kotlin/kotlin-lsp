@@ -77,7 +77,8 @@ export type OptionComponent =
   | { kind: 'separator'; label?: string | null }
   | { kind: 'settingLink'; label: string }
   | { kind: 'tabSet'; tabs: { label: string; children: OptionComponent[] }[] }
-  // The server sends the checkboxes of a panel without their `kind`.
+  // The server sends the checkboxes of a list or a panel without their `kind`.
+  | { kind: 'checkboxList'; checkboxes: Omit<CheckboxComponent, 'kind'>[] }
   | { kind: 'checkboxPanel'; checkboxes: Omit<CheckboxComponent, 'kind'>[] };
 
 /**
@@ -124,7 +125,7 @@ export type EditOptionsParams = {
   addLabel: string;
   removeLabel: string;
   /**
-   * The labels of the buttons under a list of checkboxes, see `FormRenderer.componentsWithSelectAll`.
+   * The labels of the buttons under a `checkboxList`, see `FormRenderer.checkboxList`.
    * An older server sends none.
    */
   selectAllLabel?: string | null;
@@ -185,7 +186,7 @@ export type RenderOptions = {
  */
 export function renderEditOptionsHtml(params: EditOptionsParams, options: RenderOptions): string {
   const renderer = new FormRenderer(params);
-  const body = renderer.componentsWithSelectAll(params.components);
+  const body = renderer.components(params.components);
   const preview = params.preview
     ? `<div class="block-label" id="preview-label">${escapeHtml(params.preview.label)}</div>\n` +
       `<pre class="preview" id="preview" role="note" aria-labelledby="preview-label">${escapeHtml(params.preview.text)}</pre>\n`
@@ -240,23 +241,28 @@ class FormRenderer {
   }
 
   /**
-   * Renders the components of the form or of a group. A list of checkboxes, two or more checkboxes and nothing else,
-   * gets "Select all" and "Unselect all" under it, as `UiDslOptPaneRenderer.renderForm` does in the IDE. The buttons
-   * change only the checkboxes of the list. A checkbox under one of them keeps its state.
+   * Renders a list of checkboxes. Two or more checkboxes get "Select all" and "Unselect all" under them, as
+   * `UiDslOptPaneRenderer` does in the IDE. The buttons change only the checkboxes of the list. A checkbox under one of
+   * them keeps its state.
    *
    * For example, the buttons of the list `foo()`, `bar()` choose both members, and not "Make abstract" under `foo()`.
    */
-  componentsWithSelectAll(components: OptionComponent[]): string {
+  private checkboxList(checkboxes: Omit<CheckboxComponent, 'kind'>[]): string {
     const { selectAllLabel, unselectAllLabel } = this.params;
-    const isCheckboxList =
-      components.length > 1 && components.every((component) => component.kind === 'checkbox');
-    if (!isCheckboxList || !selectAllLabel || !unselectAllLabel) return this.components(components);
+    const rows = this.checkboxes(checkboxes);
+    if (checkboxes.length < 2 || !selectAllLabel || !unselectAllLabel) return rows;
     const buttons =
       `<div class="row">` +
       `<button type="button" class="secondary select-all" data-selected="true">${escapeHtml(selectAllLabel)}</button>` +
       `<button type="button" class="secondary select-all" data-selected="false">${escapeHtml(unselectAllLabel)}</button>` +
       `</div>`;
-    return `<div class="checkbox-list">\n${this.components(components)}\n${buttons}\n</div>`;
+    return `<div class="checkbox-list">\n${rows}\n${buttons}\n</div>`;
+  }
+
+  private checkboxes(checkboxes: Omit<CheckboxComponent, 'kind'>[]): string {
+    return checkboxes
+      .map((checkbox) => this.checkbox({ ...checkbox, kind: 'checkbox' }))
+      .join('\n');
   }
 
   private component(component: OptionComponent): string {
@@ -332,7 +338,7 @@ class FormRenderer {
       case 'group':
         return component.columnLabels
           ? this.grid(component.label, component.columnLabels, component.children)
-          : `<fieldset><legend>${escapeHtml(component.label)}</legend>\n${this.componentsWithSelectAll(component.children)}\n</fieldset>`;
+          : `<fieldset><legend>${escapeHtml(component.label)}</legend>\n${this.components(component.children)}\n</fieldset>`;
       case 'horizontalStack':
         return `<div class="stack">\n${this.components(component.children)}\n</div>`;
       case 'separator':
@@ -344,10 +350,10 @@ class FormRenderer {
         return `<div class="row">${escapeHtml(component.label)}</div>`;
       case 'tabSet':
         return this.tabSet(component.tabs);
+      case 'checkboxList':
+        return this.checkboxList(component.checkboxes);
       case 'checkboxPanel':
-        return component.checkboxes
-          .map((checkbox) => this.checkbox({ ...checkbox, kind: 'checkbox' }))
-          .join('\n');
+        return this.checkboxes(component.checkboxes);
     }
   }
 

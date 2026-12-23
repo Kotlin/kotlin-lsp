@@ -4,6 +4,7 @@ package com.jetbrains.ls.api.features.impl.common.modcommands
 import com.intellij.BundleBase
 import com.intellij.codeInspection.options.LocMessage
 import com.intellij.codeInspection.options.OptCheckbox
+import com.intellij.codeInspection.options.OptCheckboxList
 import com.intellij.codeInspection.options.OptCheckboxPanel
 import com.intellij.codeInspection.options.OptControl
 import com.intellij.codeInspection.options.OptCustom
@@ -239,6 +240,11 @@ sealed interface OptionComponentData {
     @Serializable
     data class Tab(val label: String, val children: List<OptionComponentData>)
 
+    /** An [OptCheckboxList]. The client puts "Select all" and "Unselect all" under it, see [EditOptionsParams.selectAllLabel]. */
+    @Serializable
+    @SerialName("checkboxList")
+    data class CheckboxList(val checkboxes: List<Checkbox>) : OptionComponentData
+
     /** An [OptCheckboxPanel]. The client can show it as a list of [Checkbox] components. */
     @Serializable
     @SerialName("checkboxPanel")
@@ -296,8 +302,8 @@ data class EditOptionsPreview(val label: String, val text: String)
  * [preview] is the preview of the form for [values], see [EditOptionsForm.preview]. Only a form with a preview has
  * a [sessionId]: it names the form in [previewEditOptionsCommandDescriptor].
  *
- * [selectAllLabel] and [unselectAllLabel] name the buttons under a list of checkboxes: two or more checkboxes and nothing
- * else in one group or in the form. The buttons change only these checkboxes, as `UiDslOptPaneRenderer.renderForm` does.
+ * [selectAllLabel] and [unselectAllLabel] name the buttons under an [OptionComponentData.CheckboxList] of two or more
+ * checkboxes. The buttons change only these checkboxes, as `UiDslOptPaneRenderer` does.
  */
 @Serializable
 data class EditOptionsParams(
@@ -649,6 +655,7 @@ private class OptionPaneReader(
         is OptTabSet -> OptionComponentData.TabSet(
             component.children.map { tab -> OptionComponentData.Tab(tab.label.text(), read(tab.children) ?: return null) },
         )
+        is OptCheckboxList -> OptionComponentData.CheckboxList(component.children.map { readCheckbox(it) ?: return null })
         is OptCheckboxPanel -> OptionComponentData.CheckboxPanel(component.children.map { readCheckbox(it) ?: return null })
         is OptCustom -> {
             LOG.debug("The custom component ${component.componentId} has no form on the client")
@@ -724,6 +731,7 @@ private class OptionValueWriter(
             is OptGroup -> writeAll(component.children)
             is OptHorizontalStack -> writeAll(component.children)
             is OptTabSet -> component.children.forEach { writeAll(it.children) }
+            is OptCheckboxList -> writeAll(component.children)
             is OptCheckboxPanel -> component.children.forEach { write(it) }
             is OptSeparator, is OptSettingLink, is OptCustom -> {}
         }
@@ -839,6 +847,7 @@ private class OptionValidator(
             is OptGroup -> validate(component.children, enabled)
             is OptHorizontalStack -> validate(component.children, enabled)
             is OptTabSet -> component.children.forEach { validate(it.children, enabled) }
+            is OptCheckboxList -> validate(component.children, enabled)
             is OptCheckboxPanel -> component.children.forEach { validate(it, enabled) }
             is OptExpandableString, is OptNumber, is OptDropdown, is OptMultiSelector, is OptSeparator, is OptSettingLink, is OptCustom -> {}
         }
