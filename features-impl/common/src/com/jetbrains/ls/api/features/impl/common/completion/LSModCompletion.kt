@@ -19,6 +19,7 @@ import com.intellij.openapi.application.ex.ApplicationManagerEx
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.registry.Registry
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.findPsiFile
 import com.intellij.platform.diagnostic.telemetry.TelemetryManager
@@ -198,7 +199,7 @@ object LSModCompletion {
         val prefixStart = host.prefixStart
         val actionContext = ActionContext(project, psiFile, position, TextRange.create(prefixStart, position), null)
 
-        StubTextInconsistencyException.checkStubTextConsistency(psiFile)
+        checkStubTextConsistency(psiFile)
 
         val mList = tracer.spanBuilder(SPAN_GET_ITEMS).use { span ->
             val mItems = buildList {
@@ -296,7 +297,7 @@ object LSModCompletion {
                     )
                 }
             }
-        StubTextInconsistencyException.checkStubTextConsistency(psiFile)
+        checkStubTextConsistency(psiFile)
         return CompletionList(isIncomplete = mList.size > list.size || choicesOverLimit, items = list)
     }
 
@@ -348,6 +349,17 @@ object LSModCompletion {
         first is ModShowConflicts && second is ModShowConflicts ->
             first.conflicts().values.map { it.messages() } == second.conflicts().values.map { it.messages() }
         else -> first == second
+    }
+
+    /**
+     * Checks that the stubs of [psiFile] match its text, as the completion of the IDE does: only in tests, or with the
+     * `ide.check.stub.text.consistency` registry key. The check builds the stub tree of the file twice, which is too slow
+     * for each request on a big file.
+     */
+    private fun checkStubTextConsistency(psiFile: PsiFile) {
+        if (Registry.`is`("ide.check.stub.text.consistency", false) || ApplicationManager.getApplication().isUnitTestMode) {
+            StubTextInconsistencyException.checkStubTextConsistency(psiFile)
+        }
     }
 
     /**
