@@ -3,9 +3,11 @@ package com.jetbrains.ls.api.features.impl.common.rename
 
 import com.intellij.codeInsight.TargetElementUtil
 import com.intellij.modcommand.ActionContext
+import com.intellij.modcommand.ModTriggerFeatureUsed
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.findDocument
 import com.intellij.openapi.vfs.findPsiFile
 import com.intellij.psi.PsiDirectoryContainer
@@ -16,7 +18,9 @@ import com.intellij.psi.PsiNamedElement
 import com.intellij.psi.ReferenceRange
 import com.intellij.psi.util.PsiUtilCore
 import com.intellij.refactoring.RefactoringBundle
+import com.intellij.refactoring.modplan.ModPlan
 import com.intellij.refactoring.modplan.ModPlanCommandAction
+import com.intellij.refactoring.modplan.ModPlanConflictKind
 import com.intellij.refactoring.modplan.ModPlanOptionValues
 import com.intellij.refactoring.modplan.rename.ModPlanInlineRename
 import com.intellij.refactoring.modplan.rename.ModPlanRenameOptions
@@ -47,13 +51,18 @@ import com.jetbrains.ls.api.features.textEdits.TextEditsComputer.DiffGranularity
 import com.jetbrains.ls.api.features.withAllFileAnalysisWrappers
 import com.jetbrains.ls.kotlinLsp.requests.core.ModCommandData
 import com.jetbrains.ls.kotlinLsp.requests.core.executeCommandForEdit
+import com.jetbrains.ls.snapshot.api.impl.core.toFileUrl
 import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.implementation.lspClient
 import com.jetbrains.lsp.protocol.FileRename
+import com.jetbrains.lsp.protocol.MessageType
 import com.jetbrains.lsp.protocol.PrepareRenameParams
 import com.jetbrains.lsp.protocol.PrepareRenameResult
+import com.jetbrains.lsp.protocol.RenameFile
 import com.jetbrains.lsp.protocol.RenameParams
 import com.jetbrains.lsp.protocol.RenameParamsIntellij
+import com.jetbrains.lsp.protocol.ShowMessageNotificationType
+import com.jetbrains.lsp.protocol.ShowMessageParams
 import com.jetbrains.lsp.protocol.URI
 import com.jetbrains.lsp.protocol.WorkspaceEdit
 
@@ -74,9 +83,9 @@ abstract class LSRenameProviderBase(
 
     /**
      * Whether [LSRenameProcessor] renames the related elements of the automatic renamers of the settings, see
-     * [RenameContext.runsAutomaticRenamers]. The processor asks no question. It renames in [renameFile], and in [rename] when the client
-     * does not declare `editOptions` or [renameWithModCommand] falls back. In [rename], a client with `editOptions` runs the renamers
-     * always.
+     * [RenameContext.runsAutomaticRenamers]. The processor asks no question. It renames in [rename] and [renameFile] when the client does
+     * not declare `editOptions`, or [renameWithModCommand] or [renameFileWithModPlan] falls back. In [rename], a client with `editOptions`
+     * runs the renamers always. [renameFileWithModPlan] runs the same renamers as the processor.
      */
     protected open val processorRunsAutomaticRenamers: Boolean get() = true
 
@@ -367,6 +376,10 @@ abstract class LSRenameProviderBase(
             if (!renamesWithModCommand || !server.config.clientSupportsEditOptions) return null
             return runRenameCommand(params.oldUri) { renameFileCommand(params) }
         }
+        // temporary, a client without `editOptions`, such as idecli, can stop at an error, so a conflict stays an error for it.
+        if (renamesWithModCommand && server.config.clientSupportsEditOptions) {
+            renameFileWithModPlan(params)?.let { return it }
+        }
         val edits = server.withWriteAnalysisContext {
             val processor = readAction {
                 // check that a file was already renamed on the previous step
@@ -385,6 +398,53 @@ abstract class LSRenameProviderBase(
         }
 
         return WorkspaceEdit(documentChanges = edits)
+    }
+
+    /**
+     * Renames the file of [params] as [LSRenameProcessor] does, with no question, but in the read analysis context. The client renames the
+     * file after this request whatever the answer is, so a conflict does not stop the edits: the client shows it as a warning.
+     *
+     * @return the edits without the rename of the file itself; null if the ModPlan engine refuses the rename, so that [LSRenameProcessor]
+     * renames the file or reports the refusal
+     */
+    context(server: LSServer, handlerContext: LspHandlerContext)
+    private suspend fun renameFileWithModPlan(params: FileRename): WorkspaceEdit? =
+        server.withAnalysisContextAndFileSettings(params.oldUri) {
+            val [command, conflicts] = readAction { planFileRename(params) } ?: return@withAnalysisContextAndFileSettings null
+            val edit = executeCommandForEdit(command, lspClient) ?: return@withAnalysisContextAndFileSettings null
+            if (conflicts.isNotEmpty()) {
+                lspClient.notify(ShowMessageNotificationType, ShowMessageParams(MessageType.Warning, conflicts.joinToString("\n")))
+            }
+            val renamedFile = params.oldUri.toFileUrl()
+            edit.copy(documentChanges = edit.documentChanges?.filterNot { it is RenameFile && it.oldUri.uri.toFileUrl() == renamedFile })
+        }
+
+    /** The command of the rename of the file of [params] with the messages of its conflicts, see [renameFileWithModPlan]. */
+    context(server: LSServer, _: LSAnalysisContext)
+    private fun planFileRename(params: FileRename): Pair<ModCommandData, List<String>>? {
+        // The file was already renamed on the previous step.
+        if (params.newUri.findVirtualFile() != null) return null
+        val nameChange = computeNameChange(params.oldUri, params.newUri, false) ?: return null
+        val psiFile = params.oldUri.findVirtualFile()?.findPsiFile(project) ?: return null
+        val target = getTargetClass(psiFile, nameChange.oldName.fileName) ?: psiFile
+        val newName = if (target is PsiFile) { nameChange.newName.fullName() } else { nameChange.newName.fileName }
+        val renamers = if (processorRunsAutomaticRenamers) {
+            ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY)
+        }
+        else {
+            ModPlanOptionValues.EMPTY
+        }
+        val refactoring = ModPlanRenameRefactoring.getInstance()
+        val request = ModPlanRenameRefactoring.request(project, target, newName, substitute = true,
+                                                       renamers.with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true))
+        if (!refactoring.isSupported(request)) return null
+        val plan = refactoring.plan(request) as? ModPlan.AcceptedPlan ?: return null
+        val command = plan.execution.command.andThen(ModTriggerFeatureUsed(refactoring.id()))
+        val commandData = ModCommandData.from(command, ActionContext(project, psiFile, 0, TextRange.EMPTY_RANGE, null), server) ?: return null
+        val conflicts = plan.conflicts.conflicts
+            .filter { it.kind == ModPlanConflictKind.FIXABLE || it.kind == ModPlanConflictKind.BROKEN }
+            .flatMap { conflict -> conflict.messages.map { StringUtil.removeHtmlTags(it, true) } }
+        return commandData to conflicts
     }
 
     protected abstract fun getTargetClass(psiFile: PsiFile, name: String): PsiElement?
