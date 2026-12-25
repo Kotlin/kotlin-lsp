@@ -1,6 +1,7 @@
 // Copyright 2000-2025 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.jetbrains.ls.api.features.references
 
+import com.jetbrains.analyzer.index.PartialSearchResultAcceptable
 import com.jetbrains.ls.api.core.LSServer
 import com.jetbrains.ls.api.features.LSConfiguration
 import com.jetbrains.ls.api.features.partialResults.LSConcurrentResponseHandler
@@ -20,7 +21,7 @@ object LSReferences {
     suspend fun getReferences(params: ReferenceParams): List<ReferenceLocation> {
         val classify = server.config.clientSupportsReferenceKinds
         // The configuration in the coroutine context gives the providers their LSFileAnalysisWrapper entries.
-        return withContext(configuration) {
+        return withContext(configuration + PartialSearchResultAcceptable) {
             LSConcurrentResponseHandler.streamResultsIfPossibleOrRespondDirectly(
                 partialResultToken = params.partialResultToken,
                 resultSerializer = ReferenceLocation.serializer(),
