@@ -439,7 +439,19 @@ abstract class LSRenameProviderBase(
                                                        renamers.with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true))
         if (!refactoring.isSupported(request)) return null
         val plan = refactoring.plan(request) as? ModPlan.AcceptedPlan ?: return null
-        val command = plan.execution.command.andThen(ModTriggerFeatureUsed(refactoring.id()))
+        // After a rename of a class, the client applies the edits and then asks about the file of the class. That rename is counted already.
+        //   Foo.java with the class Foo, F2 renames Foo to Baz  -> Foo.java holds Baz here, not counted again
+        // The same state without that rename is not counted at all:
+        //   Foo.java holds the class Baz and no class Foo, the user renames Foo.java to Baz.java in the file explorer
+        val classWithNewName = getTargetClass(psiFile, nameChange.newName.fileName)
+        // A language without such classes, such as SQL, gives the file itself.
+        val isClassAlreadyRenamed = target == psiFile && classWithNewName != null && classWithNewName != psiFile
+        val command = if (isClassAlreadyRenamed) {
+            plan.execution.command
+        }
+        else {
+            plan.execution.command.andThen(ModTriggerFeatureUsed(refactoring.id()))
+        }
         val commandData = ModCommandData.from(command, ActionContext(project, psiFile, 0, TextRange.EMPTY_RANGE, null), server) ?: return null
         val conflicts = plan.conflicts.conflicts
             .filter { it.kind == ModPlanConflictKind.FIXABLE || it.kind == ModPlanConflictKind.BROKEN }
