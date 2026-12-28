@@ -13,6 +13,7 @@ import com.intellij.codeInspection.options.OptExpandableString
 import com.intellij.codeInspection.options.OptGroup
 import com.intellij.codeInspection.options.OptHorizontalStack
 import com.intellij.codeInspection.options.OptMultiSelector
+import com.intellij.codeInspection.options.OptNameWithList
 import com.intellij.codeInspection.options.OptNumber
 import com.intellij.codeInspection.options.OptPane
 import com.intellij.codeInspection.options.OptRadioButton
@@ -657,6 +658,10 @@ private class OptionPaneReader(
         )
         is OptCheckboxList -> OptionComponentData.CheckboxList(component.children.map { readCheckbox(it) ?: return null })
         is OptCheckboxPanel -> OptionComponentData.CheckboxPanel(component.children.map { readCheckbox(it) ?: return null })
+        is OptNameWithList -> {
+            LOG.debug("A name with a list has no form on the client yet")
+            null
+        }
         is OptCustom -> {
             LOG.debug("The custom component ${component.componentId} has no form on the client")
             null
@@ -730,6 +735,7 @@ private class OptionValueWriter(
             is OptMultiSelector -> writeSelection(component)
             is OptGroup -> writeAll(component.children)
             is OptHorizontalStack -> writeAll(component.children)
+            is OptNameWithList -> writeAll(component.children())
             is OptTabSet -> component.children.forEach { writeAll(it.children) }
             is OptCheckboxList -> writeAll(component.children)
             is OptCheckboxPanel -> component.children.forEach { write(it) }
@@ -846,6 +852,7 @@ private class OptionValidator(
             }
             is OptGroup -> validate(component.children, enabled)
             is OptHorizontalStack -> validate(component.children, enabled)
+            is OptNameWithList -> validate(component.children(), enabled)
             is OptTabSet -> component.children.forEach { validate(it.children, enabled) }
             is OptCheckboxList -> validate(component.children, enabled)
             is OptCheckboxPanel -> component.children.forEach { validate(it, enabled) }
