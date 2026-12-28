@@ -17,8 +17,10 @@ import com.jetbrains.lsp.protocol.TextDocumentIdentifier
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.KSerializer
 
+/** One feature or setting that an extension adds to the server. [LSConfiguration.entries] finds it by its type. */
 interface LSConfigurationEntry
 
+/** An entry for the documents of [supportedLanguages] only. [LSConfiguration.entriesFor] finds it by the language of a document. */
 interface LSLanguageSpecificConfigurationEntry : LSConfigurationEntry {
     val supportedLanguages: Set<LSLanguage>
 }
@@ -56,6 +58,7 @@ fun interface KotlinFirCacheEntry : LSConfigurationEntry {
     fun create(): KotlinFirCache
 }
 
+/** Declares an option of the `initializationOptions` of the client: [serializer] decodes the value, and [key] reads it from the [LSConfigurationData]. */
 class InitConfigurationEntry<T : Any>(
     val key: InitConfigurationKey<T>,
     val serializer: KSerializer<T>,

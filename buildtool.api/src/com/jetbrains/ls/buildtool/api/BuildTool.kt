@@ -45,7 +45,10 @@ data class SyncRequest(
 )
 
 /**
- * Could be considered as a connection to build tools daemon (mvn/gradle). Lifecycle coupled with build tool root
+ * A live build tool for one import target, such as a Gradle or a Maven project. It imports the target and can run its programs.
+ *
+ * The driver of the build tool starts it. It stays alive between import cycles, so it can keep a connection to a build daemon.
+ * It closes when the target leaves the workspace or the workspace closes.
  */
 interface BuildTool {
     /**

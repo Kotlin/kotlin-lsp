@@ -15,6 +15,7 @@ import com.jetbrains.lsp.protocol.LocationOrLink
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
+/** The `textDocument/definition` feature: it joins the answers of the [LSDefinitionProvider]s of the language of the document. */
 object LSDefinition {
     val scope: Scope = Scope("lsp.definition")
     private val tracer = TelemetryManager.getTracer(scope)

@@ -8,7 +8,9 @@ import com.jetbrains.lsp.implementation.LspHandlerContext
 import com.jetbrains.lsp.protocol.DefinitionParams
 import kotlinx.coroutines.flow.Flow
 
+/** Finds definitions for one or more languages. [LSDefinition] calls it. */
 interface LSDefinitionProvider : LSLanguageSpecificConfigurationEntry {
+    /** Returns the definitions of the symbol at the position of [params]. The flow is empty when this provider finds none. */
     context(server: LSServer, handlerContext: LspHandlerContext)
     fun provideDefinitions(params: DefinitionParams): Flow<LSDefinitionLocation>
 }

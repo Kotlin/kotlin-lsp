@@ -4,6 +4,13 @@ package com.jetbrains.ls.api.features.language
 import com.intellij.ide.plugins.PluginMainDescriptor
 import com.jetbrains.ls.api.features.LSConfigurationEntry
 
+/**
+ * The part of the [com.jetbrains.ls.api.features.LSConfiguration] that one extension gives.
+ *
+ * @property entries The features: the providers of the LSP requests, the commands, the components and the build tools.
+ * @property plugins The IntelliJ plugins that each analysis context loads for these features.
+ * @property languages The languages that the extension adds to the server.
+ */
 class LSConfigurationPiece(
     val entries: List<LSConfigurationEntry> = emptyList(),
     val plugins: List<PluginMainDescriptor> = emptyList(),

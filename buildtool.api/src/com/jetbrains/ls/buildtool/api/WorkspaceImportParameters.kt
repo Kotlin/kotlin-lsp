@@ -8,14 +8,13 @@ import java.nio.file.Path
 import kotlin.io.path.isRegularFile
 
 /**
- * Inputs describing what to import, bundled into one type so new fields can be added later without
- * changing every `WorkspaceImporter` implementation's signature.
+ * The inputs that tell a build tool driver what to import. They are one type, so a new input does not change the signature
+ * of each driver.
  *
  * @property projectFileOrDirectory the workspace/project root to import, or the build file to import from
  *   (importers that cannot build from a file use [projectDirectory])
  * @property defaultSdkPath SDK to use for a project that does not configure its own
  * @property options per-project overrides from a configured project (env / system properties / java home / project path)
- *
  */
 data class WorkspaceImportParameters(
     val projectFileOrDirectory: Path,

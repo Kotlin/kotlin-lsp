@@ -27,7 +27,13 @@ sealed interface BuildScriptToWatch {
     data class FilesToExclude(val directory: Path, val glob: String) : BuildScriptToWatch
 }
 
+/**
+ * What a [BuildTool.sync] reports while it runs: the output of the tool, its progress, the models and the failure.
+ *
+ * An import can publish more than one [UpdateWorkspaceModel]. A [Failed] ends an import that did not succeed.
+ */
 sealed interface ImportEvent {
+    /** The import could not resolve the dependency [depName]. The import continues. */
     data class UnresolvedDependency(val depName: String) : ImportEvent
 
     /** Raw standard output. [text] keeps its line ends (`\n`, `\r\n`, `\r`) and can hold only a part of a line. */
@@ -36,6 +42,7 @@ sealed interface ImportEvent {
     /** Raw error output. [text] keeps its line ends (`\n`, `\r\n`, `\r`) and can hold only a part of a line. */
     data class ErrorOutput(val text: @NlsSafe String) : ImportEvent
 
+    /** The current step of the import, as text for the user. */
     data class ProgressStatus(val text: String) : ImportEvent
 
     /** The JDK the tool hands to the build of this import; sent once per import, before its models. */

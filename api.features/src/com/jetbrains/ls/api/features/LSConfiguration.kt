@@ -19,6 +19,16 @@ import kotlin.coroutines.CoroutineContext
 
 data class TextDocumentIdentifierWithLanguageId(val document: TextDocumentIdentifier, val languageId: LanguageId?)
 
+/**
+ * All features, plugins and languages of a running server, joined from the [LSConfigurationPiece]s of its extensions.
+ *
+ * A request handler asks it for the providers of a document with [entriesFor]. The constructor throws when two commands have one name,
+ * two languages have one LSP name, or two [LSUniqueConfigurationEntry]s have one id.
+ *
+ * @property plugins The plugins of an analysis context. They include [intellijPlugins].
+ * @property dapPlugins The plugins that only a debug world adds, see [DapPluginsProvider].
+ * @property intellijPlugins The installed plugins that no extension claims. The server adds them to each analysis context.
+ */
 class LSConfiguration(
     val entries: List<LSConfigurationEntry>,
     val plugins: List<PluginMainDescriptor>,
@@ -53,10 +63,12 @@ class LSConfiguration(
         return descriptorByNames[commandName]
     }
 
+    /** Returns the entries of the type [E], for all languages. */
     inline fun <reified E : LSConfigurationEntry> entries(): List<E> {
         return entries.filterIsInstance<E>()
     }
 
+    /** Returns the entries of the type [E] for the language of [document], or an empty list for an unknown language. */
     inline fun <reified E : LSLanguageSpecificConfigurationEntry> entriesFor(
         document: TextDocumentIdentifierWithLanguageId,
     ): List<E> {
@@ -92,6 +104,7 @@ class LSConfiguration(
         return entries.firstOrNull { it.uniqueId == id }
     }
 
+    /** The language of [document]: by its URI first, then by the language id of the client. */
     fun languageFor(document: TextDocumentIdentifierWithLanguageId): LSLanguage? {
         return languageFor(document.document)
             ?: document.languageId?.let { id -> languages.firstOrNull { it.languageId == id } }
