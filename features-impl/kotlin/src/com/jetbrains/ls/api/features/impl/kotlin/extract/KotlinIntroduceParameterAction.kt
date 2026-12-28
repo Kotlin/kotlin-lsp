@@ -5,7 +5,6 @@ import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModCommandAction
 import com.intellij.refactoring.modplan.ModPlanChain
 import com.intellij.refactoring.modplan.ModPlanCommandAction
-import org.jetbrains.kotlin.idea.k2.refactoring.introduceParameter.ModPlanKotlinIntroduceParameterOptions
 import org.jetbrains.kotlin.idea.k2.refactoring.introduceParameter.ModPlanKotlinIntroduceParameterRefactoring
 import org.jetbrains.kotlin.idea.k2.refactoring.introduceParameter.createIntroduceParameterRequest
 import org.jetbrains.kotlin.idea.refactoring.introduce.introduceParameter.INTRODUCE_LAMBDA_PARAMETER
@@ -34,9 +33,8 @@ private fun createAction(context: ActionContext, isLambda: Boolean): ModCommandA
     val file = context.file as? KtFile ?: return null
     val request = createIntroduceParameterRequest(file, context.selection, context.offset, isLambda) ?: return null
     val anchor = request.subjects().first().element() ?: return null
-    // The duplicates of a lambda parameter are not asked, as the Java action does: LSP shows one form, the name.
     val requestWithoutDuplicates =
-        ModPlanChain.withOptionValues(request, request.optionValues().with(ModPlanKotlinIntroduceParameterOptions.DUPLICATES, ""))
+        ModPlanChain.withOptionValues(request, request.optionValues())
     val title = if (isLambda) { INTRODUCE_LAMBDA_PARAMETER } else { INTRODUCE_PARAMETER }
     return ModPlanCommandAction(ModPlanKotlinIntroduceParameterRefactoring(), requestWithoutDuplicates, anchor, title, true)
 }
