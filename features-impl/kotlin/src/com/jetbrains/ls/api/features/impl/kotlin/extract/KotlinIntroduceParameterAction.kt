@@ -3,7 +3,6 @@ package com.jetbrains.ls.api.features.impl.kotlin.extract
 
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModCommandAction
-import com.intellij.refactoring.modplan.ModPlanChain
 import com.intellij.refactoring.modplan.ModPlanCommandAction
 import org.jetbrains.kotlin.idea.k2.refactoring.introduceParameter.ModPlanKotlinIntroduceParameterRefactoring
 import org.jetbrains.kotlin.idea.k2.refactoring.introduceParameter.createIntroduceParameterRequest
@@ -33,8 +32,6 @@ private fun createAction(context: ActionContext, isLambda: Boolean): ModCommandA
     val file = context.file as? KtFile ?: return null
     val request = createIntroduceParameterRequest(file, context.selection, context.offset, isLambda) ?: return null
     val anchor = request.subjects().first().element() ?: return null
-    val requestWithoutDuplicates =
-        ModPlanChain.withOptionValues(request, request.optionValues())
     val title = if (isLambda) { INTRODUCE_LAMBDA_PARAMETER } else { INTRODUCE_PARAMETER }
-    return ModPlanCommandAction(ModPlanKotlinIntroduceParameterRefactoring(), requestWithoutDuplicates, anchor, title, true)
+    return ModPlanCommandAction(ModPlanKotlinIntroduceParameterRefactoring(), request, anchor, title, true)
 }
