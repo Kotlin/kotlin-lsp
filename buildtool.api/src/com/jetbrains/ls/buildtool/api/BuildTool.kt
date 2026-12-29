@@ -48,7 +48,8 @@ data class SyncRequest(
  * A live build tool for one import target, such as a Gradle or a Maven project. It imports the target and can run its programs.
  *
  * The driver of the build tool starts it. It stays alive between import cycles, so it can keep a connection to a build daemon.
- * It closes when the target leaves the workspace or the workspace closes.
+ * It closes when the import targets of the workspace or their parameters change, or when the workspace closes.
+ * A change of one target restarts the tools of all targets.
  */
 interface BuildTool {
     /**

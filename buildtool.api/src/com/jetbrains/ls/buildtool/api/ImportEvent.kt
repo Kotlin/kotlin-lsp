@@ -30,7 +30,7 @@ sealed interface BuildScriptToWatch {
 /**
  * What a [BuildTool.sync] reports while it runs: the output of the tool, its progress, the models and the failure.
  *
- * An import can publish more than one [UpdateWorkspaceModel]. A [Failed] ends an import that did not succeed.
+ * An import can publish more than one [UpdateWorkspaceModel]. A [Failed] marks the import as failed, and more events can follow it.
  */
 sealed interface ImportEvent {
     /** The import could not resolve the dependency [depName]. The import continues. */
