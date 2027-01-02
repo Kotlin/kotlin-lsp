@@ -2,6 +2,7 @@
 package com.jetbrains.ls.api.features.impl.common.rename
 
 import com.intellij.codeInsight.TargetElementUtil
+import com.intellij.codeInspection.util.IntentionName
 import com.intellij.modcommand.ActionContext
 import com.intellij.modcommand.ModTriggerFeatureUsed
 import com.intellij.openapi.application.readAction
@@ -42,6 +43,7 @@ import com.jetbrains.ls.api.core.util.findVirtualFile
 import com.jetbrains.ls.api.core.util.offsetByPosition
 import com.jetbrains.ls.api.core.util.toLspRange
 import com.jetbrains.ls.api.core.withAnalysisContextAndFileSettings
+import com.jetbrains.ls.api.features.LspServerBundle
 import com.jetbrains.ls.api.features.impl.common.processors.doRefactoring
 import com.jetbrains.ls.api.features.impl.common.processors.failRenameIfRefused
 import com.jetbrains.ls.api.features.language.LSLanguage
@@ -168,31 +170,79 @@ abstract class LSRenameProviderBase(
         newName: String,
         options: RenameParamsIntellij?,
     ): ModCommandData? {
-        // A package of several directories renames one directory of it in prepareRenameProcessor.
-        if (target is PsiDirectoryContainer) return null
-        val refactoring = ModPlanRenameRefactoring.getInstance()
-        val startPlace = ModPlanRenameOptions.formatStartPlace(psiFile, TargetElementUtil.adjustOffset(psiFile, document, offset))
+        val searchValues = createSearchValues(newName, options)
+        val action = createRenameAction(psiFile, document, offset, target, newName, searchValues,
+                                        ModPlanRenameRefactoring.getInstance().title(), loadsRememberedValues = newName.isEmpty()) ?: return null
         val actionContext = ActionContext(project, psiFile, offset, TextRange.create(offset, offset), null)
-        // An empty name asks the new name in the form of the search options, as "More options" of the inline rename does.
-        val values = ModPlanRenameOptions.withRenamersOfSettings(ModPlanOptionValues.EMPTY)
-            .with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true)
-            .with(ModPlanRenameOptions.START_PLACE, startPlace)
-        val request = ModPlanRenameRefactoring.request(project, target, newName, substitute = true, withSearchOptions(values, options))
-        @Suppress("DialogTitleCapitalization")
-        val action = ModPlanCommandAction(refactoring, request, target, refactoring.title(), false)
         if (action.getPresentation(actionContext) == null) return null
+        // The form of an empty name starts with the remembered values, so the values that the user chose in the editor are kept first.
+        if (options?.searchInComments != null || options?.searchTextOccurrences != null) {
+            ModPlanRenameRefactoring.findRenamedElement(project, target)?.let { renamed ->
+                ModPlanInlineRename.rememberSearchOptions(renamed, options.searchInComments, options.searchTextOccurrences)
+            }
+        }
         return ModCommandData.from(action.perform(actionContext), actionContext, server)
     }
 
     /**
-     * [values] with the search options that the client chose in [options], so that the rename does not ask them again, and with the
-     * start name of the form.
+     * The action "Rename with Options…" of the target at [offset]. It asks the new name with the search options. They start
+     * from the values that the settings remember, and the settings keep the answers. Then it asks the other questions of the rename, as
+     * F2 does.
      *
-     * For example, the client sends `searchInComments = false` for a local variable: the rename does not ask about the comments.
+     * @return null if the language renames with no ModPlan engine, or the target is a file or a directory
      */
-    private fun withSearchOptions(values: ModPlanOptionValues, options: RenameParamsIntellij?): ModPlanOptionValues {
-        if (options == null) return values
-        var result = values
+    context(_: LSAnalysisContext)
+    internal fun createRenameWithOptionsAction(psiFile: PsiFile, document: Document, offset: Int): ModPlanCommandAction? {
+        if (!renamesWithModCommand) return null
+        val target = renameCustomizer.extractTargets(psiFile, offset).singleOrNull() ?: return null
+        if (target is PsiFileSystemItem) return null
+        return createRenameAction(psiFile, document, offset, target, "", ModPlanOptionValues.EMPTY,
+                                  LspServerBundle.message("command.rename.with.options"), loadsRememberedValues = true)
+    }
+
+    /**
+     * @param newName               the new name; empty to ask it in the form of the search options, as "More options" of the inline
+     *                              rename does
+     * @param searchValues          the search options that the rename does not ask, and the start name of the form
+     * @param loadsRememberedValues see [ModPlanCommandAction]
+     * @return null if the target is a package of several directories: [prepareRenameProcessor] renames one directory of it
+     */
+    context(_: LSAnalysisContext)
+    private fun createRenameAction(
+        psiFile: PsiFile,
+        document: Document,
+        offset: Int,
+        target: PsiElement,
+        newName: String,
+        searchValues: ModPlanOptionValues,
+        text: @IntentionName String,
+        loadsRememberedValues: Boolean,
+    ): ModPlanCommandAction? {
+        if (target is PsiDirectoryContainer) return null
+        val startPlace = ModPlanRenameOptions.formatStartPlace(psiFile, TargetElementUtil.adjustOffset(psiFile, document, offset))
+        val values = ModPlanRenameOptions.withRenamersOfSettings(searchValues)
+            .with(ModPlanRenameOptions.SKIP_NON_PROJECT_USAGES, true)
+            .with(ModPlanRenameOptions.START_PLACE, startPlace)
+        val request = ModPlanRenameRefactoring.request(project, target, newName, substitute = true, values)
+        return ModPlanCommandAction(ModPlanRenameRefactoring.getInstance(), request, target, text, loadsRememberedValues)
+    }
+
+    /**
+     * The search options that the rename to [newName] does not ask, and the start name of the form.
+     *
+     * For example:
+     * ```
+     * F2 in VS Code, no options                                       -> no search in comments and text occurrences, not asked
+     * the inline rename of Light with searchInComments = true         -> the search in comments, not asked
+     * the rename of a file in Light, an empty name and no options     -> the form asks the name and the search
+     * ```
+     */
+    private fun createSearchValues(newName: String, options: RenameParamsIntellij?): ModPlanOptionValues {
+        var result = ModPlanOptionValues.EMPTY
+        if (options == null) {
+            if (newName.isEmpty()) return result
+            return result.with(ModPlanRenameOptions.SEARCH_IN_COMMENTS, false).with(ModPlanRenameOptions.SEARCH_TEXT_OCCURRENCES, false)
+        }
         options.searchInComments?.let { result = result.with(ModPlanRenameOptions.SEARCH_IN_COMMENTS, it) }
         options.searchTextOccurrences?.let { result = result.with(ModPlanRenameOptions.SEARCH_TEXT_OCCURRENCES, it) }
         options.nameInForm?.let { result = result.with(ModPlanRenameOptions.NAME_IN_FORM, it) }

@@ -41,6 +41,7 @@ import com.jetbrains.ls.api.features.impl.common.implementation.LSCommonImplemen
 import com.jetbrains.ls.api.features.impl.common.inspectCode.LSCommonBatchInspectionProvider
 import com.jetbrains.ls.api.features.impl.common.references.LSCommonReferencesProvider
 import com.jetbrains.ls.api.features.impl.common.relatedTests.LSCommonRelatedTestsProvider
+import com.jetbrains.ls.api.features.impl.common.rename.LSCommonRenameWithOptionsProvider
 import com.jetbrains.ls.api.features.impl.common.safeDelete.LSCommonSafeDeleteProvider
 import com.jetbrains.ls.api.features.impl.common.selectionRange.LSCommonSelectionRangeProvider
 import com.jetbrains.ls.api.features.impl.common.surroundWith.LSSurroundWithCodeActionProvider
@@ -100,6 +101,7 @@ private fun isAnalyzedKotlinFile(psiFile: PsiFile): Boolean =
 val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
     entries = listOf(
         WorkspaceComponentEntry { KotlinWorkspaceComponent },
+        WorkspaceComponentEntry { LSKotlinRefactoringSettingsComponent },
         KotlinFirCacheEntry { KotlinFirCacheImpl.new() },
         LSCodeActionFileFilter(setOf(LSKotlinLanguage), ::isAnalyzedKotlinFile),
         LSKotlinOrganizeImportsCodeActionProvider,
@@ -149,6 +151,7 @@ val LSKotlinLanguageConfiguration: LSConfigurationPiece = LSConfigurationPiece(
         ),
         LSSurroundWithCodeActionProvider(setOf(LSKotlinLanguage)),
         LSCommonSafeDeleteProvider(setOf(LSKotlinLanguage)),
+        LSCommonRenameWithOptionsProvider(LSKotlinRenameProvider),
         LSKotlinPullUpProvider,
         LSCommonCopyProvider(setOf(LSKotlinLanguage), { declaration ->
             val type = ElementDescriptionUtil.getElementDescription(declaration, UsageViewTypeLocation.INSTANCE)
